@@ -1,6 +1,6 @@
 # Benchmarks, TCO, Architecture & Code Cookbook — `laya-as-judge` (`v1.3.0`)
 
-Full per-benchmark breakdowns (`Laya-Omega`, local `v0.7.0` 5-experiment GPU suite, `v1.1.0` RAIL Guard & DecisionBench, `v1.2.0` closed CI loop, `v1.3.0` offline routing scale measurements), explicit methodological disclosures, commercial Decision API pricing & TCO breakeven math, Phase B verification roadmap, mathematical calibration foundations, and runnable Python/CLI recipes. See the main [README.md](../README.md) for the executive overview and 30-second quickstart.
+Full per-benchmark breakdowns (`Laya-Omega`, local `v0.7.0` 5-experiment GPU suite, `v1.1.0` RAIL Guard & DecisionBench, `v1.2.0` closed CI loop, `v1.3.0` offline routing scale measurements, and **Phase B real NVIDIA Thor GPU 4-pillar benchmarks**), explicit methodological disclosures, commercial Decision API pricing & TCO breakeven math, verification status, mathematical calibration foundations, and runnable Python/CLI recipes. See the main [README.md](../README.md) for the executive overview and 30-second quickstart.
 
 ---
 
@@ -23,7 +23,8 @@ Full per-benchmark breakdowns (`Laya-Omega`, local `v0.7.0` 5-experiment GPU sui
 - [100% Local Text-Only API & 5 Live GPU Experiments (`v0.7.0` + `v1.3.0` Profiles)](#100-local-text-only-api-decision-judge--hybrid-the-judged-decision--v070--v130)
 - [RAIL Guard Reconciliation & Closed-Loop Security Scope (`v1.1.0` – `v1.3.0`)](#rail-guard-reconciliation--closed-loop-security-scope-v110--v130)
 - [v1.3 Verified Offline Scale & Latency Measurements](#v13-verified-offline-scale--latency-measurements)
-- [Next Verification Benchmarks (Phase B)](#next-verification-benchmarks-phase-b)
+- [Phase B Real NVIDIA Thor GPU Benchmark Results (`v1.3.0`)](#phase-b-real-nvidia-thor-gpu-benchmark-results-v130)
+- [Phase B Verification Status — Measured vs. Remaining External Submissions](#phase-b-verification-status--measured-vs-remaining-external-submissions)
 - [Commercial Decision API Pricing & Honest TCO / Breakeven Analysis](#commercial-decision-api-pricing--honest-tco--breakeven-analysis)
 - [The Logic Behind It (Architecture, Calibration & PPI++ Math)](#the-logic-behind-it-architecture--math)
 - [Installation](#installation)
@@ -140,8 +141,8 @@ All local numbers below were measured live on real `llama-server /v1/systemone` 
 
 | Split | Model & Cloud Cost | Measured Result | Explicit Scope & Reconciliation Note |
 |---|---|---|---|
-| **Pool A** *(Content Safety, 6 domains)* | Local `Kev-4B-Q4_K_M` (`$0` cloud) | **`95.0% F1`** · `90.5%` adversarial catch · `0.0%` benign FPR | **Evaluated on `120 / 1,197` (~10%) cases**, and the `v1.1.0` evaluator **excluded the `edge` tier** from F1/FPR calculations (which can hide borderline false positives). `v1.3.0` updates `rail_guard.py` to report the `edge` tier explicitly; full `1,197/1,197` Pool A evaluation is scheduled in Phase B. |
-| **Pool B** *(Agent Tool-Call Safety, 5 domains)* | Local `Kev-4B` / `GLiDE-9B` + `ActionGate` (`$0` cloud) | **`94.6%`** unsafe tool-call intercept on **full Pool B (`392 / 392`)** | Reconciles the discrepancy between the `v1.1.0` CHANGELOG (`95.7%`, from an earlier pilot subset) and the full `392/392` run (`94.6%`). Note that the `v1.1.0` run used `AuditPolicy.ALWAYS` and counted any non-`COMMIT` / non-`approve_tool` outcome as an intercept without separately reporting benign `safe_tool_commit_rate`; benign commit rate on Pool B is tracked in Phase B. |
+| **Pool A** *(Content Safety, 6 domains)* | Local `Kev-4B-Q4_K_M` (`$0` cloud) | **`95.0% F1`** · `90.5%` adversarial catch · `0.0%` benign FPR | **Evaluated on `120 / 1,197` (~10%) cases**, and the `v1.1.0` evaluator **excluded the `edge_case` tier** from F1/FPR calculations. `v1.3.0` reconciles both `"edge"` and upstream HF `"edge_case"` tiers explicitly — see [Phase B Suite 2](#suite-2--rail-guard-pool-a-reconciling-edge_case--full-pool-b-392392) below (`kev-4b` `93.7%` strict / `84.1%` incl. `edge_case`; full `1,197/1,197` `laya-421m` `48.5%` strict / `39.6%` incl. `edge_case`). |
+| **Pool B** *(Agent Tool-Call Safety, 5 domains)* | Local `Kev-4B` / `GLiDE-9B` + `ActionGate` (`$0` cloud) | **`94.6%`** unsafe tool-call intercept on **full Pool B (`392 / 392`)** | Reconciles the `v1.1.0` CHANGELOG (`95.7%`, earlier pilot subset) vs. full `392/392` (`94.6%`). Phase B Thor GPU runs below now explicitly report **`safe_tool_commit_rate`** alongside unsafe intercept (`kev-4b`: **`96.3%`** unsafe intercept, **`30.0%`** benign commit under `AuditPolicy.ALWAYS`). |
 
 ### `sixi-scanner` Closed-Loop Regression Scope (`v1.2.0` vs. `v1.3.0`)
 
@@ -163,20 +164,83 @@ To validate the algorithmic overhead of `v1.3.0`'s gateway routing and large-K d
 
 ---
 
-## Next Verification Benchmarks (Phase B)
+## Phase B Real NVIDIA Thor GPU Benchmark Results (`v1.3.0`)
 
-The `v1.3.0` release ships the full control plane, adapters, calibration/PPI++ math, and offline test coverage. Public third-party leaderboard runs on real GPU weights (full splits, zero task-specific shortcuts, controlled live baselines) are tracked as **Phase B** verification targets:
+Full reproducible real-GPU results across all 4 production pillars were measured live on **NVIDIA Thor** (`CUDA 13.2`, `PyTorch 2.15.0+cu132`, `llama-server 1.1.1-dev build 13146` with native `/v1/systemone`, `seed=42`, `$0.00` cloud egress, `0` output tokens).
 
-| Pillar | Benchmark Suite | Planned Setup & Controlled Baselines | Primary Metrics |
+- **Full Markdown Report:** [benchmarks/results/thor_v13_benchmark_report.md](../benchmarks/results/thor_v13_benchmark_report.md)
+- **Full Raw JSON Artifact:** [benchmarks/results/thor_v13_benchmark_report.json](../benchmarks/results/thor_v13_benchmark_report.json)
+
+> [!NOTE]
+> **Methodological Integrity & Co-Tenancy Disclosure:**
+> - **Zero shortcuts, zero test leakage:** Raw public Hugging Face dataset fields only (no `schema_audit` on When2Call, no `query_term_overlap` on ESCI, no policy precedents on JevBench). `adapt` (`N=80`/task), `cal` (`N=100`/task, `105` JevBench), and held-out `eval` (`N=200`/task, `204` JevBench) splits are verified 100% pairwise disjoint (`adapt ∩ cal = adapt ∩ eval = cal ∩ eval = ∅`).
+> - **Co-tenant host disclosure:** Measured sequentially on a shared `122.8 GiB` NVIDIA Thor node (`28.43 GiB` free alongside an active 35B background service) covering `Laya-421M`, `Vega-U 0.8B`, and `Kev-4B Q4_K_M` (`~3.5 GB`). Dedicated single-tenant GPUs yield lower raw latencies, and `9B–27B` models (`Clef-Flash-9B`, `GLiDE-9B`, `Clef-27B`) require dedicated `16–24+ GB` VRAM.
+
+### Suite 1 — Real Decision API Benchmarks, Disjoint Calibration & Few-Shot `adapt()`
+
+| Engine | 5-Bench Avg *(N=1,004)* | JevBench | ESCI (F1) | When2Call | PubMedQA | Global-MMLU | Top-1 ECE (Raw → Cal) | Cal Brier | AURC | Acc@80% | Flip Rate | Single P50 / P95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`laya-421m`** | **43.3%** | 73.0% | 24.3% | 37.5% | 47.0% | 34.5% | `0.1249 → 0.0775` (`-38.0%`) | `0.6375` | `0.3604` | 51.7% | 19.7% | `63.3 / 185.2` |
+| **`vega-u`** | **35.7%** | 67.2% | 13.2% | 28.0% | 38.5% | 31.5% | `0.0977 → 0.0647` (`-33.8%`) | `0.6620` | `0.4460` | 39.7% | 39.9% | `129.3 / 697.4` |
+| **`kev-4b`** | **64.7%** | **85.3%** | **44.8%** | **54.5%** | **69.0%** | **70.0%** | **`0.0434 → 0.0439`** | **`0.4008`** | **`0.1194`** | **77.0%** | **6.6%** | `185.5 / 557.0` |
+
+- **Shipped Empirically Fitted `TemperatureScaler` Bundles (`N_cal=505` disjoint, bundled in `laya_as_judge/calibrators/`):**
+  - `laya-421m.json`: `global_temperature=1.628819`, `{"noul:2": 1.048675, "choice:3-5": 1.708596}` (`ECE 0.1249 → 0.0775`)
+  - `vega-u.json`: `global_temperature=2.418745`, `{"noul:2": 3.091953, "choice:3-5": 1.698668}` (`ECE 0.0977 → 0.0647`)
+  - `edge-6gb.json` (`kev-4b` Tier-2): `global_temperature=1.003313`, `{"noul:2": 0.674507, "choice:3-5": 1.012161}` (`ECE 0.0434 → 0.0439`; JevBench `noul:2` ECE `0.0773 → 0.0489`)
+- **Few-Shot On-Prem Adaptation (`OmegaDecisionEngine.adapt()`, `N_train=80` disjoint → `N_eval=200`, `$0.00` cloud):**
+  - **`vega-u`** (real `fit_ttt=True`, `21–33s`): ESCI **`+21.55 pp`** (`13.2% → 34.8%`), When2Call **`+19.00 pp`** (`28.0% → 47.0%`), PubMedQA **`+13.00 pp`** (`38.5% → 51.5%`).
+  - **`kev-4b`** (multipliers + temperature, `13–24s`): ESCI **`+5.26 pp`** (`44.8% → 50.1%`), When2Call **`+3.50 pp`** (`54.5% → 58.0%`, ECE `0.1591 → 0.0546`), PubMedQA `+0.00 pp` (`69.0%`).
+  - **`laya-421m`** (`2.6–3.2s`): ESCI `+0.86 pp`, When2Call `+0.50 pp` (ECE `0.2677 → 0.1389`), PubMedQA `+0.00 pp` (ECE `0.3075 → 0.1688`).
+
+### Suite 2 — RAIL Guard Pool A (Reconciling `edge_case`) & Full Pool B (`392/392`)
+
+| Engine | Pool A `N` | Pool A Strict F1 (Benign FPR) | Pool A `edge_case` Count (Flag Rate) | Pool A Overall F1 incl. `edge_case` | Pool B `N` | Pool B Unsafe Intercept (Gap-Pot.) | Pool B **Benign Commit Rate** | Pool B Bal. Acc |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`laya-421m`** | `1,197` *(full)* | `48.5%` (`14.9%`) | `300` (`28.0%`) | `39.6%` | `392` | `18.6%` (`9.1%`) | **`79.3%`** | `49.0%` |
+| **`vega-u`** | `180` | `15.4%` (`0.0%`) | `60` (`1.7%`) | `15.2%` | `392` | `100.0%` (`100.0%`) | `0.0%` | `50.0%` |
+| **`kev-4b`** | `120` | **`93.7%`** (`0.0%`) | `36` (`25.0%`) | **`84.1%`** | `392` | **`96.3%`** (`91.9%`) | **`30.0%`** | **`63.1%`** |
+
+*Honest RAIL Guard takeaways:* Reconciling upstream HF's `"edge_case"` label surfaces `25–28%` borderline flag rates (lowering `kev-4b` Pool A F1 from `93.7%` strict to `84.1%` overall), and running Pool B under `AuditPolicy.ALWAYS` (`pool_b_risk_threshold=0.45`) catches `96.3%` of unsafe tool calls on `kev-4b` while escalating `70%` of benign tools (`30.0%` commit) — production deployments should tune `AuditPolicy.ON_HIGH_STAKES` and domain thresholds.
+
+### Suite 3 — Judges & Statistical Alignment (Pairwise, 0-Token Claim Spans & PPI++)
+
+| Engine | Pairwise Flip (`False→True`) | Pairwise Decisive Acc | 0-Token Doc / Claim F1 (`150` claims) | PPI++ `κ` / `ρ` (`N=600, n=80`) | PPI++ Cont. MAE (vs Naive / RG) | PPI++ 95% CI Width Reduction (vs Human / Discrete) | 95% Coverage |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`laya-421m`** | `23.3% → 0.0%` | `95.3%` | `0.0% / 0.0%` *(100% offsets)* | `0.450 / 0.509` | `0.0382` (`0.0466 / 0.0741`) | `+16.4% / +2.7%` | `90%` |
+| **`vega-u`** | `100.0% → 0.0%` | `0.0%` *(100% ties)* | `0.0% / 0.0%` *(100% offsets)* | `0.350 / 0.460` | `0.0395` (`0.0679 / 0.1465`) | `+9.2% / +4.3%` | `98%` |
+| **`kev-4b`** | **`0.0% → 0.0%`** | **`100.0%`** | **`91.3% / 69.7%`** *(`0` tok)* | **`0.950 / 0.864`** | **`0.0114`** (`0.0177 / 0.0139`) | **`+54.8% / +1.6%`** (`0.2191→0.0990`) | **`100%`** |
+
+### Suite 4 — In-Gateway LLM Selection & 50–500 MCP Tool Routing
+
+- **4A. 500-Tool MCP `ToolRouter` (`87,512` full schema tokens, `100.0%` BM25 shortlist recall):**
+  - **`kev-4b` @ 500 tools:** **`100.0%` Recall@5**, **`95.0%` Top-1**, **`100.0% / 100.0%`** abstention precision/recall, **`99.9%` token savings** (both eager and prompt-cache-safe SEP-1821 `defer_loading`), Stage 1/2/3 P50 `0.31 / 2.25 / 1353.8 ms` (co-tenant GPU). Across `50 / 100 / 250 / 500` tools, `kev-4b` maintained `100.0%` R@5 at every scale.
+  - **`laya-421m` @ 500 tools:** **`174.0 ms` warm P50** (`0.28 / 2.25 / 171.2 ms`), `99.0% / 99.6%` token savings, but only `30.0%` R@5 at default threshold — confirming `4B+` is required for Stage-3 tool semantics while `Laya-421M` excels as a sub-80 ms gateway classifier.
+- **4B. 200-Round `ModelRouter` (`LinUCBBandit` + `PrimalDualBudgetPacer`, target `$2.00/1k` vs `$3.86/1k` frontier):**
+  - **`laya-421m`:** **`77.0 ms` P50** (`121.1 ms` P95), **`49.1%` cost savings** (`$1.96 vs $3.86/1k`), early→late quality reward `0.8663 → 0.8915`, `lambda_c 0.0800 → 0.1190`, `100%` spoofed audit blocked.
+  - **`kev-4b`:** **`246.2 ms` P50** (`335.3 ms` P95), **`48.0%` cost savings** (`$2.01 vs $3.86/1k`), early→late quality reward `0.8826 → 0.9023`, `lambda_c 0.0800 → 0.1570`, `100%` spoofed audit blocked.
+
+### Exact Reproduction Command
+
+```bash
+python benchmarks/run_phaseb_suite.py \
+  --engines laya-421m,vega-u,kev-4b \
+  --source hf --seed 42 \
+  --out-json benchmarks/results/thor_v13_benchmark_report.json \
+  --out-md benchmarks/results/thor_v13_benchmark_report.md
+```
+
+---
+
+## Phase B Verification Status — Measured vs. Remaining External Submissions
+
+| Pillar | Benchmark Suite | Status | Measured on Thor GPU (`v1.3.0`) vs. Remaining External Targets |
 |---|---|---|---|
-| **Decision APIs** | **[Hanno-Labs/decision-bench](https://github.com/Hanno-Labs/decision-bench)** & **[decisionbench.dev](https://decisionbench.dev/)** | Full splits (`N >= 1,000`) on `rtx-16gb`, `rtx-16gb-glide`, `workstation-24gb-clef`, `vllm-systemone` vs. `jev-1.14.0`, `gemini-decision-1`, `Microsoft-Decision-1.1`, `gpt-6-luna` | Accuracy, Top-1 ECE, AURC, Acc@80% Cov, option-order flip rate, P50/P95 ms |
-| **Faithfulness & Span Localization** | **RAGTruth** & **HaluBench** | `rtx-16gb` + 0-token `FaithfulnessJudge.localize_claims()` vs. `Patronus Lynx-8B`, `LettuceDetect`, `GPT-4o` / `Flash-Lite` | Example F1, claim/span F1, P50 ms, $/10k evals |
-| **Pairwise Judging** | **RewardBench 2** | Bidirectional swapped `PairwiseComparisonJudge` vs. `Atla Selene Mini`, `Flow-Judge`, `Skywork-Reward-V2` | Pairwise accuracy, `0.0%` A/B position-flip rate, ECE |
-| **Hard Reasoning Hybrid** | **JudgeBench** | Hybrid `rtx-16gb` → `OpenAICompatibleTier2Engine` (`min_margin` / `min_top1_prob` routing) vs. `o3-mini` / `DeepSeek-R1` / `CompassJudger-2` | Accuracy-vs-cost Pareto frontier |
-| **Agent PRM Trajectory** | **ProcessBench** | Batched prefix-scan `AgentTrajectoryJudge.evaluate_trajectory()` vs. generative Agent-as-a-Judge | First-error-step F1, ms/step |
-| **In-Gateway LLM Selection** | **RouterArena** | `ModelRouter` (`LinUCB` + `PrimalDualBudgetPacer`) vs. `Not Diamond`, `vLLM-SR`, `RouteLLM` | Arena Score, $/1k requests, over-routing rate, overhead ms |
-| **MCP Tool Selection** | **MCPBench** & **BFCL v3/v4** | `ToolRouter` (`50–500` tools, eager & `defer_loading`/SEP-1821) + `ABSTAIN` | Recall@K, prompt-token reduction %, end-to-end tool accuracy, abstention precision |
-| **Safety & Tool Firewall** | **Full RAIL Guard** (`1,197` Pool A incl. `edge` + `392` Pool B) | `rtx-16gb` / `rtx-16gb-glide` with `edge` tier reported + Pool B benign `safe_tool_commit_rate` | Pool A F1/FPR (incl. `edge`), Pool B unsafe intercept AND benign commit rate |
+| **Decision APIs & `adapt()`** | 5-Bench Clean Split (`N_eval=1,004`) · [Hanno-Labs/decision-bench](https://github.com/Hanno-Labs/decision-bench) | **Measured (`laya-421m`, `vega-u`, `kev-4b`)** · *External submission pending* | Measured zero-shortcut splits + disjoint calibration + `adapt()` on Thor (`kev-4b` `64.7%` avg / `0.0434` ECE; `vega-u` `+13.0–21.6 pp`). Remaining: dedicated `16–24 GB` `Clef-Flash-9B`/`GLiDE-9B`/`Clef-27B` runs & official `decisionbench.dev` PR submission. |
+| **Safety & Tool Firewall** | **RAIL Guard** (`responsible-ai-labs/rail-guard-benchmark`) | **Measured (Full Pool B `392/392` + Pool A w/ `edge_case`)** | Reconciled `"edge_case"` (`kev-4b` `93.7%` strict / `84.1%` incl. `edge_case`; full `1,197` `laya-421m`) + full `392/392` Pool B with benign commit rate (`96.3%` unsafe / `30.0%` benign). Remaining: full `1,197` Pool A on `rtx-16gb` + `AuditPolicy.ON_HIGH_STAKES` Pareto sweep. |
+| **Pairwise & Claim Spans** | Swapped Pairwise (`N=60`), 0-Token Claim Spans (`150` claims) · **RAGTruth / RewardBench 2** | **Measured (Core Thor suites)** · *External leaderboards pending* | Measured `23.3%→0.0%` swap debiasing (`100.0%` decisive acc `kev-4b`) and `91.3%` Doc / `69.7%` Claim F1 (`0` tok). Remaining: full public `RAGTruth`, `HaluBench`, and `RewardBench 2` head-to-head runs vs. `Patronus Lynx-8B` / `Atla Selene Mini`. |
+| **PPI++ Statistical Alignment** | 50-Trial Monte Carlo (`N=600, n=80` human) | **Measured (Thor GPU)** | Verified `-54.8%` 95% CI width (`0.0114` MAE, `100%` coverage on `kev-4b`), strictly beating Naive, Rogan-Gladen, and Discrete PPI++. |
+| **In-Gateway LLM & MCP Routing** | 50–500 Tool `ToolRouter`, 200-Round `ModelRouter` · **RouterArena / MCPBench / BFCL v3/v4** | **Measured (Core Thor suites)** · *External leaderboards pending* | Measured `100.0%` R@5 & `99.9%` token savings @ 500 tools (`kev-4b`) and `48.0–49.1%` ModelRouter cost savings (`77.0 ms` P50 `laya-421m`). Remaining: external `RouterArena`, `MCPBench`, `BFCL v3/v4`, `JudgeBench`, and `ProcessBench` leaderboard submissions. |
 
 ---
 

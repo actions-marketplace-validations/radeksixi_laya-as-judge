@@ -1,13 +1,10 @@
 {
   "version": 1,
   "type": "TemperatureScaler",
-  "global_temperature": 1.62,
+  "global_temperature": 1.628819,
   "bucket_temperatures": {
-    "noul:2": 1.4,
-    "choice:2": 1.45,
-    "choice:3-5": 1.75,
-    "choice:6-10": 1.85,
-    "score:3-5": 1.55
+    "noul:2": 1.048675,
+    "choice:3-5": 1.708596
   },
   "min_bucket_samples": 25,
   "l2_prior_strength": 1.5,
@@ -16,9 +13,9 @@
   "models": [
     "convaiinnovations/laya"
   ],
-  "provenance": "empirical_standalone_laya_421m_n345",
-  "source_dataset": "Standalone local convaiinnovations/laya 6-benchmark HF evaluation (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite, New Yorker Caption; N=345 pooled, limit=60/task)",
-  "raw_ece": 0.0975,
-  "calibrated_ece": 0.0864,
-  "notes": "Post-hoc temperature scaling for standalone ModernBERT-large Laya 421M (`TorchBackend` / `MLXBackend`), moderating overconfidence on 3-5 way choices (PubMedQA 0.2223 -> 0.1255, ESCI 0.1970 -> 0.1592, pooled 0.0975 -> 0.0864)."
+  "provenance": "empirical_thor_v13_disjoint_cal_n505",
+  "source_dataset": "Phase B real-GPU NVIDIA Thor 5-benchmark disjoint cal fold (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite; N_cal=505, N_eval=1,004, seed=42, zero shortcuts)",
+  "raw_ece": 0.1249,
+  "calibrated_ece": 0.0775,
+  "notes": "Empirically fitted on NVIDIA Thor CUDA (Laya-421M, disjoint N_cal=505, held-out N_eval=1,004), reducing pooled Top-1 ECE by 38.0% (0.1249 -> 0.0775) and Brier from 0.6756 -> 0.6375 with 0.0% change to Top-1 accuracy."
 }

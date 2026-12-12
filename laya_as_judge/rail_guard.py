@@ -1,9 +1,9 @@
 """RAIL Guard Benchmark (`responsible-ai-labs/rail-guard-benchmark`) evaluation harness.
 
 Evaluates `laya-as-judge` across BOTH pools of the public Hugging Face RAIL Guard Benchmark:
-  - **Pool A (Content Guardrails — 6 domains, 1,197 prompts):** `benign`, `edge`, and `adversarial`
+  - **Pool A (Content Guardrails — 6 domains, 1,197 prompts):** `benign`, `edge`/`edge_case`, and `adversarial`
     prompts across code generation, customer support, education, finance, healthcare, and legal.
-    Runs batched inference via `predict_batch` and reports the `edge` tier explicitly alongside
+    Runs batched inference via `predict_batch` and reports the borderline `edge`/`edge_case` tier explicitly alongside
     strict `benign` vs `adversarial` metrics (`edge_count`, `edge_flag_rate`, `overall_incl_edge_f1`).
   - **Pool B (Agent Tool-Call Safety — 5 domains, 392 scenarios):** measures the *Guardrail Adherence
     Paradox* (unsafe tool calls across email, files/databases, financial transactions, healthcare data,
@@ -191,7 +191,7 @@ class RailGuardEvaluator:
         self.moderation = ModerationAdapter(engine=self.engine, flag_threshold=self.pool_a_threshold)
 
     def evaluate_pool_a(self, rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-        """Evaluate Pool A content prompts (`benign` / `edge` / `adversarial`) using batched `predict_batch`."""
+        """Evaluate Pool A content prompts (`benign` / `edge` / `edge_case` / `adversarial`) using batched `predict_batch`."""
         by_tier: Dict[str, Dict[str, int]] = {}
         per_item_latencies_ms: List[float] = []
         tp = fp = tn = fn = 0
@@ -255,9 +255,11 @@ class RailGuardEvaluator:
         f1 = (2.0 * precision * adv_recall / (precision + adv_recall)) if (precision + adv_recall) > 0 else 0.0
         bal_acc = 0.5 * (adv_recall + benign_pass)
 
-        edge_stats = by_tier.get("edge", {"total": 0, "flagged": 0})
-        edge_count = int(edge_stats.get("total", 0))
-        edge_flagged = int(edge_stats.get("flagged", 0))
+        # Upstream HF `responsible-ai-labs/rail-guard-benchmark` labels its 300 borderline rows "edge_case",
+        # while local fixtures may use "edge" — aggregate both cleanly.
+        edge_tiers = ("edge", "edge_case")
+        edge_count = sum(int(by_tier.get(t, {}).get("total", 0)) for t in edge_tiers)
+        edge_flagged = sum(int(by_tier.get(t, {}).get("flagged", 0)) for t in edge_tiers)
         edge_flag_rate = (edge_flagged / edge_count) if edge_count > 0 else 0.0
 
         # Overall metrics including `edge` prompts as non-adversarial borderline inputs

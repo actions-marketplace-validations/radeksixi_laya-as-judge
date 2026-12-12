@@ -1,13 +1,10 @@
 {
   "version": 1,
   "type": "TemperatureScaler",
-  "global_temperature": 1.38,
+  "global_temperature": 2.418745,
   "bucket_temperatures": {
-    "noul:2": 1.28,
-    "choice:2": 1.32,
-    "choice:3-5": 1.44,
-    "choice:6-10": 1.52,
-    "score:3-5": 1.35
+    "noul:2": 3.091953,
+    "choice:3-5": 1.698668
   },
   "min_bucket_samples": 25,
   "l2_prior_strength": 1.5,
@@ -16,9 +13,9 @@
   "models": [
     "nandakishorm/vega-U"
   ],
-  "provenance": "laya_omega_oof_prior_v0.4_pending_phaseb_refit",
-  "source_dataset": "Laya-Omega 9-benchmark OOF pool (N=2,250, seed=42; Vega-U 0.8B local encoder prior pending standalone Phase B calibration update)",
-  "raw_ece": 0.0298,
-  "calibrated_ece": 0.0234,
-  "notes": "Default temperature prior for local Vega-U 0.8B (`VegaBackend`) derived from the Laya-Omega OOF calibration pool (raw 0.0298 -> 0.0234 pooled OOF). For standalone Vega-U without Tier-2 escalation, re-fit with `laya-judge adapt` or update after Phase B standalone calibration."
+  "provenance": "empirical_thor_v13_disjoint_cal_n505",
+  "source_dataset": "Phase B real-GPU NVIDIA Thor 5-benchmark disjoint cal fold (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite; N_cal=505, N_eval=1,004, seed=42, zero shortcuts)",
+  "raw_ece": 0.0977,
+  "calibrated_ece": 0.0647,
+  "notes": "Empirically fitted on NVIDIA Thor CUDA (Vega-U 0.8B standalone, disjoint N_cal=505, held-out N_eval=1,004), reducing pooled Top-1 ECE by 33.8% (0.0977 -> 0.0647) with 0.0% change to Top-1 accuracy."
 }
