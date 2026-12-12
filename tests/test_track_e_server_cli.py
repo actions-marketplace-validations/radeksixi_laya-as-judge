@@ -186,6 +186,8 @@ class FixedAnswerEngine(BaseDecisionEngine):
 
 
 def test_server_multi_protocol_wire_parity_and_metadata_preservation():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     spy = MetadataSpyEngine("laya-spy-v13")
@@ -308,6 +310,8 @@ def test_server_multi_protocol_wire_parity_and_metadata_preservation():
 
 
 def test_server_policy_floors_block_caller_downgrade_and_allow_tightening():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     # Decider returns borderline top1=0.60 (margin=0.20) for `delete_account`
@@ -405,6 +409,8 @@ def test_server_policy_floors_block_caller_downgrade_and_allow_tightening():
 
 
 def test_server_bearer_auth_and_env_keys(monkeypatch: pytest.MonkeyPatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     monkeypatch.setenv("LAYA_API_KEYS", "env-key-alpha, env-key-beta")
@@ -437,6 +443,8 @@ def test_server_bearer_auth_and_env_keys(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_server_dos_cardinality_caps_and_a2a_jsonrpc_32602():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     app = create_app(
@@ -516,6 +524,8 @@ def test_server_dos_cardinality_caps_and_a2a_jsonrpc_32602():
 
 
 def test_server_rules_hot_reload_and_signed_audit_log_sink(tmp_path: Path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     rules_file = tmp_path / "rules.json"
@@ -583,6 +593,8 @@ def test_server_rules_hot_reload_and_signed_audit_log_sink(tmp_path: Path):
 
 
 def test_server_bounded_concurrency_and_prometheus_histograms_and_errors():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     spy = MetadataSpyEngine("slow-spy", sleep_s=0.025)
@@ -618,6 +630,8 @@ def test_server_bounded_concurrency_and_prometheus_histograms_and_errors():
 
 
 def test_server_v13_endpoints_judge_routers_tree_portkey_and_adapt():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     app = create_app(profile="emulator")
@@ -1284,6 +1298,8 @@ def test_packaging_manifests_action_security_and_v13_exports():
 
 
 def test_trajectory_preset_alias_and_vllm_systemone_single_url_fallback(monkeypatch: pytest.MonkeyPatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
     import laya_as_judge.profiles as prof_mod
     from laya_as_judge.engine import SystemOneHTTPBackend

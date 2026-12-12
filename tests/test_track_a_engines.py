@@ -580,7 +580,7 @@ def test_mlx_backend_predict_batch_and_thread_lock(monkeypatch: pytest.MonkeyPat
 def test_transformers_decision_backend_nli_multiclass_dtype_and_lock(monkeypatch: pytest.MonkeyPatch):
     torch = pytest.importorskip("torch")
     import torch.nn as nn
-    import transformers
+    transformers = pytest.importorskip("transformers")
 
     class _FakePairTokenizer:
         def __call__(

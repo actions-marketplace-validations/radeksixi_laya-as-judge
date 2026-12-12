@@ -35,10 +35,11 @@ import sys
 import types
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 import pytest
-import yaml
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+try:
+    import yaml  # type: ignore[import-untyped]
+except ImportError:  # pragma: no cover - optional dev dependency
+    yaml = None  # type: ignore[assignment]
 
 from laya_as_judge.engine.base import BaseDecisionEngine, serialize_state
 from laya_as_judge.engine.emulator_backend import EmulatorBackend
@@ -795,7 +796,11 @@ class TestLayaGrpcSidecarServer:
         assert mcp_out["action"] == "allow"
 
         # FastAPI mount smoke test (for Wave 2 wiring)
-        app = FastAPI()
+        fastapi = pytest.importorskip("fastapi")
+        pytest.importorskip("httpx")
+        from fastapi.testclient import TestClient
+
+        app = fastapi.FastAPI()
         sidecar.mount_fastapi_routes(app)
         client = TestClient(app)
 
@@ -1299,10 +1304,14 @@ class TestStreamableHttpMcpProxy:
         assert post_blocked["error"]["data"]["gate"] == "block"
 
     def test_session_lifecycle_fastapi_and_pure_asgi_helpers(self) -> None:
+        fastapi = pytest.importorskip("fastapi")
+        pytest.importorskip("httpx")
+        from fastapi.testclient import TestClient
+
         upstreams, _ = _build_federated_upstreams()
         proxy = StreamableHttpMcpProxy(upstreams, guard_engine=_make_guard_engine("smart"))
 
-        app = FastAPI()
+        app = fastapi.FastAPI()
         register_mcp_proxy_routes(app, proxy, path="/mcp")
         client = TestClient(app)
 
@@ -1500,6 +1509,8 @@ class TestDeployGatewayConfigs:
     def test_envoy_ext_proc_yaml_valid(self) -> None:
         p = REPO_ROOT / "deploy" / "envoy" / "envoy-ext-proc.yaml"
         assert p.is_file()
+        if yaml is None:
+            pytest.skip("PyYAML is not installed")
         cfg = yaml.safe_load(p.read_text(encoding="utf-8"))
         assert isinstance(cfg, dict)
         listeners = cfg["static_resources"]["listeners"]
@@ -1519,6 +1530,8 @@ class TestDeployGatewayConfigs:
     def test_agentgateway_yaml_valid(self) -> None:
         p = REPO_ROOT / "deploy" / "envoy" / "agentgateway-config.yaml"
         assert p.is_file()
+        if yaml is None:
+            pytest.skip("PyYAML is not installed")
         cfg = yaml.safe_load(p.read_text(encoding="utf-8"))
         assert isinstance(cfg, dict)
         routes = cfg["binds"][0]["listeners"][0]["routes"]
@@ -1531,6 +1544,8 @@ class TestDeployGatewayConfigs:
     def test_kong_typesafe_laya_yaml_valid(self) -> None:
         p = REPO_ROOT / "deploy" / "kong" / "kong-typesafe-laya.yaml"
         assert p.is_file()
+        if yaml is None:
+            pytest.skip("PyYAML is not installed")
         cfg = yaml.safe_load(p.read_text(encoding="utf-8"))
         assert cfg["_format_version"] == "3.0"
         services = {s["name"]: s for s in cfg["services"]}

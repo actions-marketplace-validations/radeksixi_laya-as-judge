@@ -18,13 +18,28 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tomllib
+import types
 from typing import Any, Callable, Dict, List, Optional
 
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+    try:
+        import tomli as tomllib  # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        tomllib = None  # type: ignore[assignment]
+
 from click.testing import CliRunner
-from fastapi.testclient import TestClient
 import numpy as np
 import pytest
+
+
+def _require_test_client() -> Any:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    return TestClient
 
 import laya_as_judge
 from laya_as_judge import (
@@ -434,6 +449,7 @@ class TestServerPhaseBWiring:
         ], upstream_calls
 
     def test_envoy_ext_proc_ext_authz_extmcp_and_mcp_proxy_end_to_end(self) -> None:
+        TestClient = _require_test_client()
         eng = _make_smart_control_engine()
         upstreams, upstream_calls = self._build_mock_upstreams()
 
@@ -623,6 +639,7 @@ class TestServerPhaseBWiring:
         assert r_after.status_code == 404
 
     def test_bearer_auth_protects_envoy_extmcp_and_mcp_routes(self) -> None:
+        TestClient = _require_test_client()
         eng = _make_smart_control_engine()
         upstreams, _ = self._build_mock_upstreams()
 
@@ -673,6 +690,7 @@ class TestServerPhaseBWiring:
         assert r_del_ok.json()["closed"] is True
 
     def test_create_app_use_builtin_calibrator_and_mcp_coercion(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        TestClient = _require_test_client()
         _disable_torch_in_profiles(monkeypatch)
         expected = load_builtin_calibrator("rtx-16gb")
 
@@ -751,17 +769,16 @@ class TestPhaseBCliCommands:
             assert flag in r_mcp.output, f"Missing {flag!r} in `serve-mcp-proxy --help`"
 
     def test_serve_builtin_calibrator_passthrough(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        pytest.importorskip("fastapi")
         _disable_torch_in_profiles(monkeypatch)
         captured: Dict[str, Any] = {}
-
-        import uvicorn
 
         def _fake_uvicorn_run(app: Any, host: str = "127.0.0.1", port: int = 8000, **kwargs: Any) -> None:
             captured["app"] = app
             captured["host"] = host
             captured["port"] = port
 
-        monkeypatch.setattr(uvicorn, "run", _fake_uvicorn_run)
+        monkeypatch.setitem(sys.modules, "uvicorn", types.SimpleNamespace(run=_fake_uvicorn_run))
 
         runner = CliRunner()
         res = runner.invoke(
@@ -900,8 +917,8 @@ class TestPhaseBCliCommands:
         assert r_bad.exit_code != 0
         assert "name=url" in r_bad.output
 
-        # Valid launch (uvicorn.run mocked)
-        import uvicorn
+        # Valid launch (uvicorn.run mocked without requiring uvicorn installed)
+        TestClient = _require_test_client()
 
         launched: Dict[str, Any] = {}
 
@@ -910,7 +927,7 @@ class TestPhaseBCliCommands:
             launched["host"] = host
             launched["port"] = port
 
-        monkeypatch.setattr(uvicorn, "run", _fake_uvicorn_run)
+        monkeypatch.setitem(sys.modules, "uvicorn", types.SimpleNamespace(run=_fake_uvicorn_run))
 
         r_ok = runner.invoke(
             cli_main,
@@ -967,6 +984,8 @@ class TestPhaseBCliCommands:
 
 class TestPackagingAndTopLevelExports:
     def test_pyproject_toml_package_data_and_grpc_extra(self) -> None:
+        if tomllib is None:
+            pytest.skip("tomllib/tomli is not installed")
         data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
         opt_deps = data["project"]["optional-dependencies"]
