@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "TemperatureScaler",
+  "global_temperature": 1.12,
+  "bucket_temperatures": {
+    "noul:2": 1.08,
+    "choice:2": 1.1,
+    "choice:3-5": 1.15,
+    "choice:6-10": 1.18,
+    "score:3-5": 1.12
+  },
+  "min_bucket_samples": 25,
+  "l2_prior_strength": 1.5,
+  "name": "rtx-16gb",
+  "profile": "rtx-16gb",
+  "models": [
+    "ggml-org/Kev-4B-GGUF:Q4_K_M",
+    "ggml-org/Clef-Flash-GGUF:Q4_K_M"
+  ],
+  "provenance": "empirical_pilot_v0.7_v1.3",
+  "source_dataset": "6-benchmark HF pilot (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite, New Yorker Caption; N=240, seed=42)",
+  "raw_ece": 0.0539,
+  "calibrated_ece": 0.0587,
+  "notes": "Clef-Flash-9B Q4_K_M is near-calibrated out of the box (raw ECE 0.0539 vs 0.0587 OOF on the small N=40/task pilot). Ships mild conservative softening (T=1.12); re-fit on domain data with `laya-judge adapt` for deployment-specific calibration."
+}

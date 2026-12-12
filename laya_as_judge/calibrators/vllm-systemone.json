@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "TemperatureScaler",
+  "global_temperature": 1.24,
+  "bucket_temperatures": {
+    "noul:2": 1.18,
+    "choice:2": 1.2,
+    "choice:3-5": 1.28,
+    "choice:6-10": 1.34,
+    "score:3-5": 1.22
+  },
+  "min_bucket_samples": 25,
+  "l2_prior_strength": 1.5,
+  "name": "vllm-systemone",
+  "profile": "vllm-systemone",
+  "models": [
+    "Fastino/GLiDE-1.2-4B",
+    "Cloudflare/clef-flash"
+  ],
+  "provenance": "empirical_pilot_clef_flash_bf16_v0.7",
+  "source_dataset": "6-benchmark HF pilot on full-precision Clef-Flash-9B BF16 (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite, New Yorker Caption; N=240, seed=42)",
+  "raw_ece": 0.0694,
+  "calibrated_ece": 0.0498,
+  "notes": "Full-precision BF16/FP8 vLLM >= 0.32.0 SystemOne temperature bundle calibrated against Clef-Flash-9B BF16 pilot measurements (raw Top-1 ECE 0.0694 -> 0.0498 calibrated, -28.2%)."
+}

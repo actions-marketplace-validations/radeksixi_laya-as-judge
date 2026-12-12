@@ -1,0 +1,8 @@
+Laya-as-a-Judge v{{ .Chart.AppVersion }} has been deployed!
+
+1. Profile: {{ .Values.laya.profile }}
+2. Policy Floors Enforced: {{ .Values.enforcePolicyFloors.enabled }}
+
+Check service health locally with port-forwarding:
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "laya-as-judge.fullname" . }} 8000:{{ .Values.service.port }}
+  curl -fsS http://127.0.0.1:8000/health

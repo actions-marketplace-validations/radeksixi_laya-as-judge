@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "laya-as-judge.fullname" . }}
+  labels:
+    {{- include "laya-as-judge.labels" . | nindent 4 }}
+  {{- if or (not .Values.serviceMonitor.enabled) .Values.service.annotations }}
+  annotations:
+    {{- if not .Values.serviceMonitor.enabled }}
+    prometheus.io/scrape: "true"
+    prometheus.io/path: {{ .Values.serviceMonitor.path | default "/metrics" | quote }}
+    prometheus.io/port: {{ .Values.service.port | quote }}
+    {{- end }}
+    {{- with .Values.service.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+    {{- if .Values.laya.grpcEnabled }}
+    - name: grpc
+      port: {{ .Values.service.grpcPort }}
+      targetPort: grpc
+      protocol: TCP
+    {{- end }}
+  selector:
+    {{- include "laya-as-judge.selectorLabels" . | nindent 4 }}

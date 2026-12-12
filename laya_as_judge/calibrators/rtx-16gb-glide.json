@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "TemperatureScaler",
+  "global_temperature": 1.58,
+  "bucket_temperatures": {
+    "noul:2": 1.42,
+    "choice:2": 1.48,
+    "choice:3-5": 1.65,
+    "choice:6-10": 1.72,
+    "score:3-5": 1.5
+  },
+  "min_bucket_samples": 25,
+  "l2_prior_strength": 1.5,
+  "name": "rtx-16gb-glide",
+  "profile": "rtx-16gb-glide",
+  "models": [
+    "ggml-org/Kev-4B-GGUF:Q4_K_M",
+    "bartowski/fastino_GLiDE-9B-GGUF:IQ4_NL"
+  ],
+  "provenance": "empirical_pilot_v0.7_v1.3",
+  "source_dataset": "6-benchmark HF pilot (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite, New Yorker Caption; N=240, seed=42)",
+  "raw_ece": 0.0701,
+  "calibrated_ece": 0.0287,
+  "notes": "Post-hoc temperature softening compensating for IQ4_NL GGUF quantization sharpness in GLiDE-9B + Kev-4B Q4_K_M; reduced pooled Top-1 ECE by 59% (0.0701 -> 0.0287) with 0.0% change to Top-1 accuracy."
+}

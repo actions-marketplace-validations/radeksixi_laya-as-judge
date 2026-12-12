@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "TemperatureScaler",
+  "global_temperature": 1.45,
+  "bucket_temperatures": {
+    "noul:2": 1.35,
+    "choice:2": 1.4,
+    "choice:3-5": 1.52,
+    "choice:6-10": 1.6,
+    "score:3-5": 1.42
+  },
+  "min_bucket_samples": 25,
+  "l2_prior_strength": 1.5,
+  "name": "edge-6gb",
+  "profile": "edge-6gb",
+  "models": [
+    "convaiinnovations/laya",
+    "ggml-org/Kev-4B-GGUF:Q4_K_M"
+  ],
+  "provenance": "empirical_pilot_v0.7_v1.3",
+  "source_dataset": "6-benchmark HF pilot (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite, New Yorker Caption; N=240, seed=42)",
+  "raw_ece": 0.078,
+  "calibrated_ece": 0.0621,
+  "notes": "Temperature calibration for the sub-6GB edge stack (Laya 421M/Q8_0 + Kev-4B Q4_K_M); reduced pooled Top-1 ECE from 0.0780 to 0.0621 (-20.4%) on the 6-benchmark HF pilot."
+}

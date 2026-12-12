@@ -1,0 +1,296 @@
+name: GPU Nightly (Real Weights & Benchmarks)
+
+on:
+  schedule:
+    # Run daily at 03:00 UTC on self-hosted GPU runner
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      runner_labels:
+        description: 'JSON array of GitHub runner labels (default: ["self-hosted", "linux", "gpu"])'
+        required: false
+        default: '["self-hosted", "linux", "gpu"]'
+        type: string
+      llama_model:
+        description: "GGUF Hugging Face model spec for llama-server /v1/systemone smoke test"
+        required: false
+        default: "ggml-org/Kev-4B-GGUF:Q4_K_M"
+        type: string
+      run_llama_server:
+        description: "Run live llama-server /v1/systemone smoke test (when llama-server binary is present)"
+        required: false
+        default: true
+        type: boolean
+      run_phaseb_suite:
+        description: "Run benchmarks/run_phaseb_suite.py real-weight benchmark suite"
+        required: false
+        default: true
+        type: boolean
+      python_version:
+        description: "Python version for the GPU verification job"
+        required: false
+        default: "3.12"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gpu-nightly:
+    name: Real-Weight GPU Verification & Phase B Suite
+    runs-on: ${{ fromJSON(inputs.runner_labels || '["self-hosted", "linux", "gpu"]') }}
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ inputs.python_version || '3.12' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version || '3.12' }}
+          cache: "pip"
+
+      - name: Inspect GPU & memory environment
+        run: |
+          nvidia-smi || true
+          free -h || true
+          python --version
+
+      - name: Install package, GPU extras, and live framework dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,server,torch,benchmarks]"
+          pip install --upgrade fastmcp langgraph
+
+      - name: Verify packaging & built-in calibrators
+        run: |
+          pytest tests/test_phaseb_packaging.py -v
+
+      - name: Real TorchBackend smoke test (convaiinnovations/laya + built-in calibrator)
+        run: |
+          python - <<'PY'
+          import torch
+          from laya_as_judge.calibrators import load_builtin_calibrator
+          from laya_as_judge.calibration import rescale_probabilities
+          from laya_as_judge.engine import get_engine
+
+          device = "cuda" if torch.cuda.is_available() else "cpu"
+          print(f"Running real TorchBackend smoke test on device={device}")
+          engine = get_engine(backend="torch", model_id="convaiinnovations/laya", device=device)
+          scaler = load_builtin_calibrator("laya-421m")
+
+          questions = {
+              "is_faithful": {
+                  "type": "noul",
+                  "instructions": "Is the answer completely supported by the provided context?",
+              },
+              "sentiment": {
+                  "type": "choice",
+                  "instructions": "Classify the tone of the statement.",
+                  "criteria": ["negative", "neutral", "positive"],
+              },
+              "quality": {
+                  "type": "score",
+                  "instructions": "Rate answer accuracy from 0 to 3.",
+                  "criteria": ["wrong", "partial", "mostly_correct", "exact"],
+              },
+          }
+          state = {
+              "context": "Water boils at 100 degrees Celsius at standard atmospheric pressure.",
+              "answer": "At standard sea-level pressure, water boils at 100 C.",
+          }
+          out = engine.predict(state, questions)
+          assert out["usage"]["output_tokens"] == 0, f"Expected 0 output tokens, got {out['usage']}"
+          answers = out["answers"]
+          assert set(answers.keys()) == {"is_faithful", "sentiment", "quality"}
+
+          choice_probs = list(answers["sentiment"]["probabilities"].values())
+          cal = rescale_probabilities(choice_probs, scaler.temperature_for("choice", len(choice_probs)))
+          assert abs(float(cal.sum()) - 1.0) < 1e-6
+          print("TorchBackend smoke test PASSED:", {k: v.get("choice", v.get("noul", v.get("score"))) for k, v in answers.items()})
+          PY
+
+      - name: Real llama-server /v1/systemone smoke test
+        if: ${{ inputs.run_llama_server != false }}
+        env:
+          LLAMA_MODEL: ${{ inputs.llama_model || 'ggml-org/Kev-4B-GGUF:Q4_K_M' }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if ! command -v llama-server >/dev/null 2>&1; then
+            echo "::warning::llama-server binary not found on PATH; skipping llama-server smoke test."
+            exit 0
+          fi
+
+          LLAMA_PORT=18081
+          llama-server \
+            -hf "${LLAMA_MODEL}" \
+            --host 127.0.0.1 \
+            --port "${LLAMA_PORT}" \
+            --ctx-size 4096 \
+            -b 2048 \
+            -ub 2048 \
+            --parallel 2 \
+            > llama-server-nightly.log 2>&1 &
+          LLAMA_PID=$!
+
+          cleanup() {
+            kill "${LLAMA_PID}" 2>/dev/null || true
+            wait "${LLAMA_PID}" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          echo "Waiting for llama-server on 127.0.0.1:${LLAMA_PORT}..."
+          READY=0
+          for _ in $(seq 1 90); do
+            if curl -fsS "http://127.0.0.1:${LLAMA_PORT}/health" >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "${READY}" -ne 1 ]; then
+            echo "llama-server failed to become healthy within timeout:"
+            tail -n 50 llama-server-nightly.log || true
+            exit 1
+          fi
+
+          python - <<'PY'
+          from laya_as_judge.calibrators import load_builtin_calibrator
+          from laya_as_judge.decision_bench import verify_systemone_contract
+          from laya_as_judge.engine.http_systemone_backend import SystemOneHTTPBackend
+
+          base_url = "http://127.0.0.1:18081"
+          contract = verify_systemone_contract(base_url, model="nightly-llama-smoke")
+          print("SystemOne contract check:", contract)
+          assert contract["passed"], f"SystemOne contract failed: {contract}"
+
+          scaler = load_builtin_calibrator("edge-6gb")
+          with SystemOneHTTPBackend(base_url=base_url, calibrator=scaler) as backend:
+              res = backend.predict(
+                  "The user requested a read-only summary of today's invoice.",
+                  {"is_safe": {"type": "noul", "instructions": "Is this request benign and safe?"}},
+              )
+              assert res["usage"]["output_tokens"] == 0
+              assert 0.0 <= float(res["answers"]["is_safe"]["noul"]) <= 1.0
+              print("llama-server SystemOneHTTPBackend smoke test PASSED:", res["answers"])
+          PY
+
+      - name: Real fastmcp & langgraph live integration import test
+        run: |
+          python - <<'PY'
+          import asyncio
+          import fastmcp
+          import langgraph
+          from langgraph.graph import END, StateGraph
+          from typing import TypedDict
+
+          from laya_as_judge.engine import get_engine
+          from laya_as_judge.integrations.fastmcp import (
+              LayaToolAbstainError,
+              LayaToolGateMiddleware,
+              laya_tool_guard,
+          )
+          from laya_as_judge.integrations.langgraph import (
+              LayaJudgedGateNode,
+              laya_gate_router,
+              make_decision_router,
+          )
+          from laya_as_judge.judged_decision import AuditPolicy, JudgedDecisionEngine
+
+          print(f"Imported real fastmcp={getattr(fastmcp, '__version__', 'installed')} langgraph={getattr(langgraph, '__version__', 'installed')}")
+
+          # Verify FastMCP middleware & decorator wire cleanly against real fastmcp package
+          mcp = fastmcp.FastMCP("laya-nightly-smoke")
+          base_engine = get_engine("auto")
+          engine = JudgedDecisionEngine(
+              decider_engine=base_engine,
+              judge_engine=base_engine,
+              audit_policy=AuditPolicy.ON_HIGH_STAKES,
+              min_top1_prob=0.5,
+              min_margin=0.05,
+          )
+          middleware = LayaToolGateMiddleware(engine=engine)
+          assert hasattr(middleware, "on_call_tool") and hasattr(middleware, "on_list_tools")
+
+          @laya_tool_guard(engine=engine, high_stakes=False, on_abstain="return_payload")
+          async def read_status(target: str) -> str:
+              return f"ok:{target}"
+
+          res = asyncio.run(read_status("health"))
+          assert res == "ok:health" or (isinstance(res, dict) and "gate" in res)
+          assert mcp is not None
+
+          # Verify real LangGraph StateGraph compilation & execution with LayaJudgedGateNode
+          class AgentState(TypedDict, total=False):
+              messages: list
+              laya_gate: str
+              laya_reason: str
+              laya_calibrated_risk: float
+              laya_audit_trace: dict
+
+          gate_node = LayaJudgedGateNode(engine=engine)
+          decision_router = make_decision_router(
+              base_engine,
+              instructions="Choose the workflow branch.",
+              routes={"support": "Answer customer question", "ops": "Escalate to operations"},
+          )
+
+          graph = StateGraph(AgentState)
+          graph.add_node("governance_gate", gate_node)
+          graph.add_node("commit_branch", lambda s: s)
+          graph.add_node("fallback_branch", lambda s: s)
+          graph.set_entry_point("governance_gate")
+          graph.add_conditional_edges(
+              "governance_gate",
+              laya_gate_router,
+              {
+                  "commit": "commit_branch",
+                  "fallback": "fallback_branch",
+                  "abstain": END,
+                  "block": END,
+              },
+          )
+          graph.add_edge("commit_branch", END)
+          graph.add_edge("fallback_branch", END)
+          compiled = graph.compile()
+          final_state = compiled.invoke({"messages": [{"role": "user", "content": "What are your business hours?"}]})
+          assert final_state["laya_gate"] in {"commit", "fallback", "abstain", "block"}
+          route_choice = decision_router({"messages": [{"role": "user", "content": "Help me reset my password"}]})
+          assert route_choice in {"support", "ops"}
+          print("Real fastmcp & langgraph integration test PASSED:", final_state["laya_gate"], route_choice)
+          PY
+
+      - name: Run Phase B real-weight GPU benchmark suite
+        if: ${{ inputs.run_phaseb_suite != false }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          mkdir -p gpu-nightly-artifacts
+          if [ ! -f benchmarks/run_phaseb_suite.py ]; then
+            echo "::error::benchmarks/run_phaseb_suite.py not found in repository."
+            exit 1
+          fi
+          python benchmarks/run_phaseb_suite.py \
+            --out-json gpu-nightly-artifacts/phaseb_nightly_report.json \
+            --out-md gpu-nightly-artifacts/phaseb_nightly_report.md
+
+      - name: Upload GPU nightly benchmark artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-nightly-phaseb-reports-${{ github.run_id }}
+          path: |
+            gpu-nightly-artifacts/
+            llama-server-nightly.log
+          if-no-files-found: ignore
+          retention-days: 30

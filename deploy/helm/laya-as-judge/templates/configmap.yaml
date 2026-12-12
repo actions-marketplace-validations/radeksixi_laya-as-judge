@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "laya-as-judge.fullname" . }}-config
+  labels:
+    {{- include "laya-as-judge.labels" . | nindent 4 }}
+data:
+  LAYA_PROFILE: {{ .Values.laya.profile | quote }}
+  LAYA_HOST: {{ .Values.laya.host | quote }}
+  LAYA_PORT: {{ .Values.laya.port | quote }}
+  LAYA_AUDIT_POLICY: {{ .Values.laya.auditPolicy | quote }}
+  LAYA_MAX_CONCURRENCY: {{ .Values.laya.maxConcurrency | quote }}
+  {{- if .Values.laya.tier1Url }}
+  LAYA_TIER1_URL: {{ .Values.laya.tier1Url | quote }}
+  {{- end }}
+  {{- if .Values.laya.tier2Url }}
+  LAYA_TIER2_URL: {{ .Values.laya.tier2Url | quote }}
+  {{- end }}
+  {{- if .Values.laya.calibrator }}
+  LAYA_CALIBRATOR: {{ .Values.laya.calibrator | quote }}
+  {{- end }}
+{{- if and .Values.rulesConfigMap.enabled (not .Values.rulesConfigMap.existingConfigMap) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "laya-as-judge.rulesConfigMapName" . }}
+  labels:
+    {{- include "laya-as-judge.labels" . | nindent 4 }}
+data:
+  {{ .Values.rulesConfigMap.filename }}: |-
+    {{- if .Values.rulesConfigMap.content }}
+    {{- .Values.rulesConfigMap.content | nindent 4 }}
+    {{- else }}
+    {"rules": []}
+    {{- end }}
+{{- end }}
