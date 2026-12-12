@@ -57,7 +57,7 @@ laya-judge serve --profile rtx-16gb --tier1-url http://127.0.0.1:8080 --tier2-ur
 
 # 3. Or target vLLM >= 0.32.0 native /v1/systemone with shared KV-prefix caching
 vllm serve Cloudflare/clef-flash --port 8000 --enable-prefix-caching --max-model-len 16384
-laya-judge serve --profile vllm-systemone --tier2-url http://127.0.0.1:8000 --port 8010
+laya-judge serve --profile vllm-systemone --tier1-url http://127.0.0.1:8000 --tier2-url http://127.0.0.1:8000 --port 8010
 ```
 
 ### FastMCP Tool Firewall, LangGraph Gate & Gateway Routing
@@ -112,7 +112,7 @@ laya-judge serve --profile rtx-16gb --rules-file guard-rules.json --port 8000
 | Surface | Endpoint / Entry | What It Replaces or Enforces | Output Contract |
 |---|---|---|---|
 | **Decision API** | `POST /v1/decisions` · `POST /v1/systemone`<br>`POST /v1beta/decisions`<br>`POST /v1/decisions/tree` · `POST /v1/adapt` | Multi-protocol parity for **OpenAI** (`list`+`predicate`), **TypeSafe Jev**, **Google**, **Kong 2.2**; hierarchical trees/DAGs/`>255` choices; on-prem few-shot adaptation | Typed `noul`/`choice`/`score`, calibrated simplexes (`0` output tokens), `decision.response` array, tree beam/backoff path, persisted adapter |
-| **Judge API** | `POST /v1/judge` (`explain=never\|on_fail\|on_uncertain\|always`)<br>`laya-judge eval` · `judge.align()` | 7 presets (`faithfulness`, `safety`, `redteam`, `pairwise`, `trajectory`, `relevance`, `instruction`), custom rubrics, 0-token claim spans, PPI++ alignment | `passed` (`PassPolicy`), typed `judgements`, `evidence_spans`, `failing_criteria`, optional `rationale`, entropy confidence |
+| **Judge API** | `POST /v1/judge` (`explain=never\|on_fail\|on_uncertain\|always`)<br>`laya-judge eval` · `judge.align()` | 7 presets (`faithfulness`, `safety`, `redteam`, `pairwise`, `agent`/`trajectory`, `relevance`, `instruction`), custom rubrics, 0-token claim spans, PPI++ alignment | `passed` (`PassPolicy`), typed `judgements`, `evidence_spans`, `failing_criteria`, optional `rationale`, entropy confidence |
 | **Judged Decision** | `POST /v1/judged-decision`<br>`JudgedDecisionEngine` + `AuditLogSink` | Pre-model NFKC/policy rules → Decide → Cross-Family Judge → K-aware / conformal `prediction_set` → server-enforced policy floors | 4-way `ActionGate` (`COMMIT` / `FALLBACK` / `ABSTAIN` / `BLOCK`) + JSON `audit_trace` + SHA-256/HMAC audit log |
 | **Gateway Routing** | `POST /v1/route/model` · `POST /v1/feedback`<br>`POST /v1/route/tools` · `POST /v1/route/agent` | Pareto LLM model & `reasoning_effort` selection (`LinUCB` + budget pacer + shadow), 50–500+ MCP tool Retrieve-then-Decide (`defer_loading`/SEP-1821), A2A dispatch | `{model, reasoning_effort, fallback_chain, gate}`, Top-K tools or `ABSTAIN`, A2A target + `audit_trace` |
 | **Ecosystem Drop-Ins** | `POST /v1/moderations` *(13 omni categories)*<br>`POST /v1/rerank` · `POST /v1/rank`<br>`POST /v1/integrations/portkey/guardrail` · `GET /metrics` | OpenAI `omni-moderation-latest`, Cohere/Jina/vLLM RAG Rerank, Best-of-N pointwise+swapped-pairwise ranker, Portkey/Bifrost/LiteLLM/Kong hooks, Prometheus histograms | Wire-compatible schemas + Prometheus latency histograms & error counters |

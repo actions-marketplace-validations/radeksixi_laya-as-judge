@@ -99,6 +99,7 @@ PRESET_JUDGES = {
     "safety": SafetyGuardJudge,
     "pairwise": PairwiseComparisonJudge,
     "agent": AgentTrajectoryJudge,
+    "trajectory": AgentTrajectoryJudge,
     "redteam": RedTeamVerdictJudge,
 }
 

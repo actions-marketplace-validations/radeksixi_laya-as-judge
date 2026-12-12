@@ -51,6 +51,7 @@ _PRESET_JUDGES = {
     "safety": SafetyGuardJudge,
     "pairwise": PairwiseComparisonJudge,
     "agent": AgentTrajectoryJudge,
+    "trajectory": AgentTrajectoryJudge,
     "redteam": RedTeamVerdictJudge,
 }
 
@@ -80,7 +81,7 @@ def mcp_tool_definitions() -> List[Dict[str, Any]]:
             "name": "laya_judge",
             "description": (
                 "Run a built-in zero-output-token evaluation preset (faithfulness, safety, relevance, "
-                "instruction, pairwise, agent, redteam) over an input state."
+                "instruction, pairwise, agent/trajectory, redteam) over an input state."
             ),
             "inputSchema": {
                 "type": "object",

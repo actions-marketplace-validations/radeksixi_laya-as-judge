@@ -37,6 +37,7 @@ JUDGE_REGISTRY = {
     "safety": SafetyGuardJudge,
     "pairwise": PairwiseComparisonJudge,
     "agent": AgentTrajectoryJudge,
+    "trajectory": AgentTrajectoryJudge,
     "redteam": RedTeamVerdictJudge,
 }
 

@@ -4,7 +4,7 @@ from laya_as_judge import CascadedJudge, FaithfulnessJudge
 
 
 def test_cascaded_judge_accepted_fast_path():
-    judge = FaithfulnessJudge()
+    judge = FaithfulnessJudge(backend="emulator")
 
     llm_called = False
     def mock_llm_fn(state, questions):
@@ -31,7 +31,7 @@ def test_cascaded_judge_accepted_fast_path():
 
 
 def test_cascaded_judge_escalation_path():
-    judge = FaithfulnessJudge()
+    judge = FaithfulnessJudge(backend="emulator")
 
     llm_called = False
     def mock_llm_fn(state, questions):

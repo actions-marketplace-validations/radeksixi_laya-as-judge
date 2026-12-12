@@ -444,7 +444,7 @@ laya-judge suite --benchmarks all --source fixture --backend emulator
 laya-judge suite --benchmarks all --limit 60 --source hf --backend torch --auto-route --output suite_results.json
 
 # 5. On-Prem Few-Shot Adaptation (v1.3)
-laya-judge adapt --file labeled_examples.jsonl --output adapter.json
+laya-judge adapt --file labeled_examples.jsonl --questions questions.json --output adapter.json
 ```
 
 ---

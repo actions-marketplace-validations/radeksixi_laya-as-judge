@@ -52,6 +52,7 @@ class HardwareProfile:
     notes: str
     joint_schema_tier2: bool = False
     cache_prompt: bool = False
+    tier1_default_url: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -237,6 +238,7 @@ HARDWARE_PROFILES: Dict[str, HardwareProfile] = {
         ),
         joint_schema_tier2=True,
         cache_prompt=True,
+        tier1_default_url="http://127.0.0.1:8000",
     ),
     "emulator": HardwareProfile(
         name="emulator",
@@ -314,13 +316,35 @@ def build_local_profile_engines(
 
     # 1. Build Tier-1 local engine
     t1_kind = (tier1_backend or profile.tier1_backend).lower().strip()
+    t2_kind = profile.tier2_backend.lower().strip()
     t1_mid = tier1_model or profile.tier1_model
     t1_engine: Optional[BaseDecisionEngine] = None
     t1_uses_http_calibrator = False
 
-    if tier1_url:
+    # When a profile targets a single shared SystemOne server for both Tier-1 and Tier-2
+    # (identical default URLs, e.g. `vllm-systemone`), reuse whichever URL the caller supplied
+    # instead of falling back to an unused default port.
+    single_server_systemone = (
+        t1_kind in ("systemone", "http", "decisions")
+        and t2_kind in ("systemone", "http", "decisions")
+        and bool(profile.tier1_default_url)
+        and profile.tier1_default_url == profile.tier2_default_url
+    )
+    eff_t1_url = tier1_url
+    eff_t2_url = tier2_url
+    if single_server_systemone:
+        if eff_t1_url is None and eff_t2_url:
+            eff_t1_url = eff_t2_url
+        elif eff_t2_url is None and eff_t1_url:
+            eff_t2_url = eff_t1_url
+    if eff_t1_url is None and t1_kind in ("systemone", "http", "decisions") and profile.tier1_default_url:
+        eff_t1_url = profile.tier1_default_url
+    if eff_t2_url is None:
+        eff_t2_url = profile.tier2_default_url
+
+    if eff_t1_url:
         t1_engine = SystemOneHTTPBackend(
-            base_url=tier1_url,
+            base_url=eff_t1_url,
             model_id=t1_mid,
             endpoint=tier2_endpoint,
             text_only=True,
@@ -358,7 +382,6 @@ def build_local_profile_engines(
     # 2. Build Tier-2 local HTTP engine (honoring profile.tier2_default_url unless explicitly disabled with "")
     t2_mid = tier2_model or profile.tier2_model
     t2_engine: Optional[BaseDecisionEngine] = None
-    eff_t2_url = tier2_url if tier2_url is not None else profile.tier2_default_url
 
     if eff_t2_url:
         t2_engine = SystemOneHTTPBackend(

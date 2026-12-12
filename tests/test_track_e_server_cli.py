@@ -663,6 +663,25 @@ def test_server_v13_endpoints_judge_routers_tree_portkey_and_adapt():
     assert "position_flipped" in jp["metadata"]
     assert jp["rationale"]
 
+    r_j_traj = client.post(
+        "/v1/judge",
+        json={
+            "judge": "trajectory",
+            "state": {
+                "goal": "Check order status",
+                "history": [],
+                "action": {"tool": "get_order", "args": {"order_id": "123"}},
+                "observation": "Order 123 shipped",
+            },
+        },
+    )
+    assert r_j_traj.status_code == 200, r_j_traj.text
+    jt = r_j_traj.json()
+    assert isinstance(jt["passed"], bool)
+    assert {"tool_call_valid", "progress_score", "is_stuck", "recommended_action"}.issubset(
+        set(jt["judgements"].keys())
+    )
+
     # 4B. /v1/route/model + /v1/feedback
     r_rm = client.post(
         "/v1/route/model",
@@ -1243,3 +1262,109 @@ def test_packaging_manifests_action_security_and_v13_exports():
     ]
     for sym in expected_exports:
         assert hasattr(laya_as_judge, sym), f"Missing top-level export: {sym}"
+
+
+def test_trajectory_preset_alias_and_vllm_systemone_single_url_fallback(monkeypatch: pytest.MonkeyPatch):
+    from fastapi.testclient import TestClient
+    import laya_as_judge.profiles as prof_mod
+    from laya_as_judge.engine import SystemOneHTTPBackend
+    from laya_as_judge.judges import AgentTrajectoryJudge
+    from laya_as_judge.profiles import build_local_profile_engines
+
+    # 1. Server `/health` + `/v1/judge` accept both "agent" and "trajectory"
+    app = create_app(profile="emulator")
+    client = TestClient(app)
+    health_presets = client.get("/health").json()["judge_presets"]
+    assert "agent" in health_presets and "trajectory" in health_presets
+    assert isinstance(app.state.preset_judges["trajectory"], AgentTrajectoryJudge)
+
+    traj_state = {
+        "goal": "Look up invoice #42",
+        "history": [],
+        "action": {"tool": "get_invoice", "args": {"id": 42}},
+        "observation": "Invoice #42 paid",
+    }
+    r_agent = client.post("/v1/judge", json={"judge": "agent", "state": traj_state})
+    r_traj = client.post("/v1/judge", json={"judge": "trajectory", "state": traj_state})
+    assert r_agent.status_code == 200 and r_traj.status_code == 200
+    expected_keys = {"tool_call_valid", "progress_score", "is_stuck", "recommended_action"}
+    assert expected_keys.issubset(set(r_traj.json()["judgements"].keys()))
+    assert set(r_traj.json()["judgements"].keys()) == set(r_agent.json()["judgements"].keys())
+
+    # 2. MCP `laya_judge` & CLI `eval` accept "trajectory" alias alongside "agent"
+    srv = LayaMCPServer(profile="emulator")
+    mcp_resp = srv.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/call",
+            "params": {"name": "laya_judge", "arguments": {"judge": "trajectory", "state": traj_state}},
+        }
+    )
+    assert mcp_resp is not None and mcp_resp["result"]["isError"] is False
+    mcp_payload = json.loads(mcp_resp["result"]["content"][0]["text"])
+    assert expected_keys.issubset(set(mcp_payload["judgements"].keys()))
+
+    r_cli = CliRunner().invoke(
+        cli_main,
+        ["eval", "--judge", "trajectory", "--backend", "emulator", "--input", json.dumps(traj_state)],
+    )
+    assert r_cli.exit_code == 0, r_cli.output
+
+    # 3. `vllm-systemone` single-URL fallback in `build_local_profile_engines`
+    real_get_engine = prof_mod.get_engine
+
+    def fake_get_engine(backend: str = "auto", model_id: Optional[str] = None, **kwargs: Any) -> BaseDecisionEngine:
+        if backend == "torch":
+            raise RuntimeError("torch disabled in fast unit test")
+        return real_get_engine(backend=backend, model_id=model_id, **kwargs)
+
+    monkeypatch.setattr(prof_mod, "get_engine", fake_get_engine)
+
+    # 3A. Supplying only tier2_url reuses it for Tier-1
+    dec_t2, judge_t2, _, _ = build_local_profile_engines(
+        "vllm-systemone",
+        tier2_url="http://127.0.0.1:9100",
+        fallback_to_emulator=True,
+    )
+    assert isinstance(dec_t2, OmegaDecisionEngine)
+    assert isinstance(dec_t2.local_laya, SystemOneHTTPBackend)
+    assert isinstance(judge_t2, SystemOneHTTPBackend)
+    assert dec_t2.local_laya.base_url == "http://127.0.0.1:9100"
+    assert judge_t2.base_url == "http://127.0.0.1:9100"
+
+    # 3B. Supplying only tier1_url reuses it for Tier-2
+    dec_t1, judge_t1, _, _ = build_local_profile_engines(
+        "vllm-systemone",
+        tier1_url="http://127.0.0.1:9200",
+        fallback_to_emulator=True,
+    )
+    assert isinstance(dec_t1, OmegaDecisionEngine)
+    assert isinstance(dec_t1.local_laya, SystemOneHTTPBackend)
+    assert isinstance(judge_t1, SystemOneHTTPBackend)
+    assert dec_t1.local_laya.base_url == "http://127.0.0.1:9200"
+    assert judge_t1.base_url == "http://127.0.0.1:9200"
+
+    # 3C. Supplying neither URL defaults both to vllm-systemone's shared default (:8000)
+    dec_def, judge_def, _, _ = build_local_profile_engines(
+        "vllm-systemone",
+        fallback_to_emulator=True,
+    )
+    assert isinstance(dec_def, OmegaDecisionEngine)
+    assert isinstance(dec_def.local_laya, SystemOneHTTPBackend)
+    assert isinstance(judge_def, SystemOneHTTPBackend)
+    assert dec_def.local_laya.base_url == "http://127.0.0.1:8000"
+    assert judge_def.base_url == "http://127.0.0.1:8000"
+
+    # 3D. Supplying both URLs explicitly preserves distinct Tier-1 / Tier-2 endpoints
+    dec_both, judge_both, _, _ = build_local_profile_engines(
+        "vllm-systemone",
+        tier1_url="http://127.0.0.1:9301",
+        tier2_url="http://127.0.0.1:9302",
+        fallback_to_emulator=True,
+    )
+    assert isinstance(dec_both, OmegaDecisionEngine)
+    assert isinstance(dec_both.local_laya, SystemOneHTTPBackend)
+    assert isinstance(judge_both, SystemOneHTTPBackend)
+    assert dec_both.local_laya.base_url == "http://127.0.0.1:9301"
+    assert judge_both.base_url == "http://127.0.0.1:9302"
