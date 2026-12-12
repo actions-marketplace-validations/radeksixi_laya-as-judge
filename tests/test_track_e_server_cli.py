@@ -1228,10 +1228,11 @@ def test_packaging_manifests_action_security_and_v13_exports():
     assert __version__ == "1.3.0"
     assert (REPO_ROOT / "laya_as_judge" / "py.typed").exists()
 
-    # server.json bumped to 1.3.0
+    # server.json bumped to 1.3.0 (and obeys Official MCP Registry <=100 char description cap)
     sj = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
     assert sj["version"] == "1.3.0"
     assert sj["packages"][0]["version"] == "1.3.0"
+    assert 1 <= len(sj["description"]) <= 100
 
     # pyproject.toml version & dependency fixes
     pp = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
