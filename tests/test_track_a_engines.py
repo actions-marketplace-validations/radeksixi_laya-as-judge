@@ -279,13 +279,24 @@ def test_systemone_persistent_executor_and_stride_spaced_symmetry():
 
 
 class _TinyFakeTokenizer:
-    """Fast deterministic word/char tokenizer for offline TorchBackend testing."""
+    """Fast deterministic injective word tokenizer for offline TorchBackend testing."""
 
     cls_token_id = 101
     sep_token_id = 102
     mask_token_id = 103
     pad_token_id = 0
     mask_token = "[MASK]"
+    _vocab_lock = threading.Lock()
+    _vocab: Dict[str, int] = {}
+
+    @classmethod
+    def _token_id(cls, word: str) -> int:
+        with cls._vocab_lock:
+            tid = cls._vocab.get(word)
+            if tid is None:
+                tid = 200 + (len(cls._vocab) % 800)
+                cls._vocab[word] = tid
+            return tid
 
     def __call__(
         self,
@@ -294,7 +305,7 @@ class _TinyFakeTokenizer:
         truncation: bool = False,
         max_length: Optional[int] = None,
     ) -> Dict[str, List[int]]:
-        toks = [200 + (abs(hash(w)) % 700) for w in str(text).split()]
+        toks = [self._token_id(w) for w in str(text).split()]
         if not toks:
             toks = [201]
         if add_special_tokens:

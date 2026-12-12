@@ -34,8 +34,16 @@ def test_mcp_stdio_server_protocol_and_all_five_tools():
 
     listed = srv.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in listed}
-    assert names == {"laya_decide", "laya_judge", "laya_judged_decision", "laya_moderate", "laya_rerank"}
-    assert len(mcp_tool_definitions()) == 5
+    assert names == {
+        "laya_decide",
+        "laya_judge",
+        "laya_judged_decision",
+        "laya_moderate",
+        "laya_rerank",
+        "laya_route_tools",
+        "laya_route_model",
+    }
+    assert len(mcp_tool_definitions()) == 7
 
     # 2. Tool calls over stdio stream (end-to-end JSON-RPC lines)
     reqs = [

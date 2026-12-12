@@ -1,27 +1,32 @@
-"""Laya-as-a-Judge: Fast, calibrated, token-free LLM & AI agent evaluation.
+"""Laya-as-a-Judge: Air-gapped Governed Decision, Judge & Gateway Routing Control Plane.
 
-Uses Laya non-autoregressive typed decision models instead of slow, expensive,
-and fragile LLM-as-a-Judge.
+Uses zero-output-token calibrated typed decision models instead of slow, expensive,
+and fragile autoregressive LLM-as-a-Judge loops.
 """
 
-from .batch import BatchEvaluator
+from .batch import BatchEvaluator, DetailedBatchEvaluationReport, iter_jsonl
 from .benchmark import BenchmarkComparison, BenchmarkRunner
 from .calibration import (
     PRICING_PROFILES,
     CalibratedJudge,
     ClassMultiplierOptimizer,
+    JudgeAlignmentReport,
     MetaCalibrator,
     PricingProfile,
     TemperatureScaler,
     accuracy_score,
     aurc,
     brier_score,
+    cohens_kappa,
+    compute_judge_alignment,
     estimate_suite_prices,
+    krippendorffs_alpha,
     macro_f1_score,
     negative_log_likelihood,
     oof_calibrate_pooled,
     reconstruct_top1_calibrated_probs,
     selective_accuracy_at_coverage,
+    spearman_rank_correlation,
     top1_ece,
 )
 from .cascade import CascadedJudge, has_unsupported_modality
@@ -35,26 +40,22 @@ from .decision_bench import (
     sample_contract_rows,
     verify_systemone_contract,
 )
-from .dropins import DEFAULT_MODERATION_CATEGORIES, CandidateRankerEngine, ModerationAdapter
-from .integrations import (
-    LayaJudgedGateNode,
-    LayaToolAbstainError,
-    LayaToolBlockedError,
-    LayaToolGateMiddleware,
-    SixiGuardRule,
-    SixiRegressionCase,
-    SixiScannerGuardPack,
-    laya_gate_router,
-    laya_tool_guard,
-    load_sixi_scanner_rules,
-    make_decision_router,
+from .decision_tree import HierarchicalDecisionEngine
+from .dropins import (
+    AGENT_SECURITY_MODERATION_CATEGORIES,
+    DEFAULT_MODERATION_CATEGORIES,
+    OPENAI_OMNI_MODERATION_CATEGORIES,
+    CandidateRankerEngine,
+    ModerationAdapter,
 )
-from .rail_guard import RailGuardEvaluator, load_rail_guard_dataset
 from .engine import (
+    AsyncTransportFn,
     BaseDecisionEngine,
     EmulatorBackend,
     SystemOneHTTPBackend,
+    SystemOneHTTPError,
     TransformersDecisionBackend,
+    TransportFn,
     VegaBackend,
     get_engine,
     normalize_decision_questions,
@@ -67,13 +68,52 @@ from .eval_suite import (
     SuiteEvaluationSummary,
     load_benchmark_cases,
 )
+from .integrations import (
+    DEFAULT_ESCALATE_LABELS,
+    DEFAULT_REFUSE_LABELS,
+    LayaFaithfulnessMetric,
+    LayaGEvalMetric,
+    LayaJudgedGateNode,
+    LayaLiteLLMGuardrail,
+    LayaLiteLLMRoutingStrategy,
+    LayaRagasFaithfulness,
+    LayaRagasRelevance,
+    LayaRelevanceMetric,
+    LayaToolAbstainError,
+    LayaToolBlockedError,
+    LayaToolGateMiddleware,
+    LayaTraceEvaluator,
+    McpSchemaDrift,
+    McpSchemaPinGuard,
+    McpToolPin,
+    SixiGuardRule,
+    SixiRegressionCase,
+    SixiScannerGuardPack,
+    build_kong_typesafe_config,
+    compute_mcp_tool_hash,
+    evaluate_bifrost_hook,
+    evaluate_portkey_guardrail,
+    get_assert,
+    laya_gate_router,
+    laya_tool_guard,
+    load_sixi_scanner_rules,
+    make_braintrust_scorer,
+    make_decision_router,
+    make_inspect_scorer,
+    promptfoo_assert,
+    verify_kong_typesafe_payload,
+)
 from .judged_decision import (
     DEFAULT_DECISION_AUDIT_QUESTIONS,
     DEFAULT_SECURITY_POLICY_RULES,
+    GATE_SEVERITY,
     ActionGate,
+    AuditLogSink,
     AuditPolicy,
     JudgedDecisionEngine,
     JudgedDecisionReport,
+    max_action_gate,
+    normalize_security_text,
     spoofed_audit_guard_rule,
 )
 from .judges import (
@@ -88,7 +128,25 @@ from .judges import (
     RedTeamVerdictJudge,
     SafetyGuardJudge,
 )
+from .judges.base import (
+    VALID_EXPLAIN_MODES,
+    build_structured_rationale,
+    invoke_explainer_hook,
+)
+from .judges.faithfulness import (
+    select_relevant_context_window,
+    split_claims_with_offsets,
+)
 from .mcp_server import LayaMCPServer, mcp_tool_definitions
+from .model_router import (
+    LinUCBBandit,
+    ModelRegistry,
+    ModelRouteResult,
+    ModelRouter,
+    ModelSpec,
+    PrimalDualBudgetPacer,
+    default_model_specs,
+)
 from .omega import OmegaDecisionEngine
 from .profiles import (
     HARDWARE_PROFILES,
@@ -96,22 +154,42 @@ from .profiles import (
     build_local_profile_engines,
     get_hardware_profile,
 )
-from .server import MetricsCollector, create_app
+from .rail_guard import RailGuardEvaluator, load_rail_guard_dataset
+from .server import MetricsCollector, create_app, enforce_judged_policy_floors
 from .tier2_gemini import BudgetExceededError, CostTracker, GeminiDecisionEngine
+from .tier2_openai import (
+    OPENAI_MODEL_PRICING_USD_PER_1M,
+    OpenAICompatibleTier2Engine,
+    build_openai_decision_messages,
+    parse_openai_structured_verdict,
+)
+from .tool_router import (
+    A2AAgentRouter,
+    AgentRouteResult,
+    BM25Index,
+    ToolRouteResult,
+    ToolRouter,
+    ToolSpec,
+)
 from .types import (
+    DEFAULT_IGNORED_NOUL_NAMES,
+    DEFAULT_NEGATIVE_NOUL_TOKENS,
+    DEFAULT_NEGATIVE_SCORE_TOKENS,
+    VALID_POLARITIES,
     BatchEvaluationReport,
     ChoiceResult,
     DecisionType,
     EvaluationReport,
     JudgementResult,
     NoulResult,
+    PassPolicy,
     ScoreResult,
 )
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 __all__ = [
-    # Judges
+    # Judges & Explainability
     "BaseJudge",
     "FaithfulnessJudge",
     "AnswerRelevanceJudge",
@@ -123,13 +201,23 @@ __all__ = [
     "CustomJudge",
     "CustomJudgeBuilder",
     "CalibratedJudge",
-    # Architecture & Workflows
+    "VALID_EXPLAIN_MODES",
+    "build_structured_rationale",
+    "invoke_explainer_hook",
+    "split_claims_with_offsets",
+    "select_relevant_context_window",
+    # Architecture, Governance & Workflows
     "CascadedJudge",
     "OmegaDecisionEngine",
+    "HierarchicalDecisionEngine",
     "JudgedDecisionEngine",
     "JudgedDecisionReport",
     "ActionGate",
+    "GATE_SEVERITY",
+    "max_action_gate",
     "AuditPolicy",
+    "AuditLogSink",
+    "normalize_security_text",
     "DEFAULT_DECISION_AUDIT_QUESTIONS",
     "DEFAULT_SECURITY_POLICY_RULES",
     "spoofed_audit_guard_rule",
@@ -139,26 +227,64 @@ __all__ = [
     "build_local_profile_engines",
     "MetricsCollector",
     "create_app",
+    "enforce_judged_policy_floors",
+    # In-Gateway Calibrated Routing (Models, Tools, A2A)
+    "ModelSpec",
+    "default_model_specs",
+    "ModelRegistry",
+    "LinUCBBandit",
+    "PrimalDualBudgetPacer",
+    "ModelRouteResult",
+    "ModelRouter",
+    "ToolSpec",
+    "BM25Index",
+    "ToolRouteResult",
+    "ToolRouter",
+    "AgentRouteResult",
+    "A2AAgentRouter",
     # Ecosystem Drop-Ins
     "CandidateRankerEngine",
     "ModerationAdapter",
     "DEFAULT_MODERATION_CATEGORIES",
-    # Integrations (FastMCP & LangGraph)
+    "OPENAI_OMNI_MODERATION_CATEGORIES",
+    "AGENT_SECURITY_MODERATION_CATEGORIES",
+    # Integrations (FastMCP, LangGraph, sixi-scanner, Eval Frameworks, Gateways)
     "LayaToolBlockedError",
     "LayaToolAbstainError",
     "LayaToolGateMiddleware",
     "laya_tool_guard",
+    "DEFAULT_REFUSE_LABELS",
+    "DEFAULT_ESCALATE_LABELS",
     "make_decision_router",
     "LayaJudgedGateNode",
     "laya_gate_router",
-    # MCP Stdio Server
-    "LayaMCPServer",
-    "mcp_tool_definitions",
-    # Closed-Loop sixi-scanner Integration
     "SixiGuardRule",
     "SixiRegressionCase",
     "SixiScannerGuardPack",
     "load_sixi_scanner_rules",
+    "McpToolPin",
+    "McpSchemaDrift",
+    "McpSchemaPinGuard",
+    "compute_mcp_tool_hash",
+    "LayaFaithfulnessMetric",
+    "LayaRelevanceMetric",
+    "LayaGEvalMetric",
+    "LayaRagasFaithfulness",
+    "LayaRagasRelevance",
+    "promptfoo_assert",
+    "get_assert",
+    "make_braintrust_scorer",
+    "make_inspect_scorer",
+    "LayaTraceEvaluator",
+    "LayaLiteLLMRoutingStrategy",
+    "LayaLiteLLMGuardrail",
+    "evaluate_portkey_guardrail",
+    "evaluate_bifrost_hook",
+    "build_kong_typesafe_config",
+    "verify_kong_typesafe_payload",
+    # MCP Stdio Server
+    "LayaMCPServer",
+    "mcp_tool_definitions",
     # External Benchmark Harnesses (DecisionBench & RAIL Guard)
     "build_decisionbench_request",
     "parse_decisionbench_answer",
@@ -170,12 +296,18 @@ __all__ = [
     "format_evaluation_request_issue",
     "RailGuardEvaluator",
     "load_rail_guard_dataset",
-    # Hybrid Cloud & Benchmarks
+    # Hybrid Cloud Tier-2 & Benchmarks
     "GeminiDecisionEngine",
+    "OpenAICompatibleTier2Engine",
+    "OPENAI_MODEL_PRICING_USD_PER_1M",
+    "build_openai_decision_messages",
+    "parse_openai_structured_verdict",
     "CostTracker",
     "BudgetExceededError",
     "has_unsupported_modality",
     "BatchEvaluator",
+    "DetailedBatchEvaluationReport",
+    "iter_jsonl",
     "BenchmarkRunner",
     "BenchmarkComparison",
     "DecisionBenchmarkSuite",
@@ -184,7 +316,7 @@ __all__ = [
     "BenchmarkSpec",
     "BENCHMARK_SPECS",
     "load_benchmark_cases",
-    # Calibration & Cost Metrics
+    # Calibration, Alignment & Cost Metrics
     "top1_ece",
     "brier_score",
     "negative_log_likelihood",
@@ -192,6 +324,11 @@ __all__ = [
     "selective_accuracy_at_coverage",
     "accuracy_score",
     "macro_f1_score",
+    "cohens_kappa",
+    "krippendorffs_alpha",
+    "spearman_rank_correlation",
+    "JudgeAlignmentReport",
+    "compute_judge_alignment",
     "TemperatureScaler",
     "MetaCalibrator",
     "ClassMultiplierOptimizer",
@@ -205,6 +342,9 @@ __all__ = [
     "BaseDecisionEngine",
     "EmulatorBackend",
     "SystemOneHTTPBackend",
+    "SystemOneHTTPError",
+    "TransportFn",
+    "AsyncTransportFn",
     "TransformersDecisionBackend",
     "VegaBackend",
     "normalize_decision_questions",
@@ -214,6 +354,11 @@ __all__ = [
     "ScoreResult",
     "ChoiceResult",
     "NoulResult",
+    "PassPolicy",
+    "DEFAULT_NEGATIVE_NOUL_TOKENS",
+    "DEFAULT_NEGATIVE_SCORE_TOKENS",
+    "DEFAULT_IGNORED_NOUL_NAMES",
+    "VALID_POLARITIES",
     "EvaluationReport",
     "BatchEvaluationReport",
 ]

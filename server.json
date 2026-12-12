@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.radeksixi/laya-as-judge",
   "title": "Laya-as-a-Judge",
-  "description": "Zero-output-token Decision, Judge, Moderation, Rerank & 4-way ActionGate MCP server ($0 GPU).",
-  "version": "1.2.0",
+  "description": "Zero-output-token Decision, Judge, Moderation, Rerank, Tool/Model Routing & 4-way ActionGate MCP server ($0 GPU).",
+  "version": "1.3.0",
   "websiteUrl": "https://pypi.org/project/laya-as-judge/",
   "repository": {
     "url": "https://github.com/radeksixi/laya-as-judge",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "laya-as-judge",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -28,7 +28,7 @@
       "environmentVariables": [
         {
           "name": "LAYA_PROFILE",
-          "description": "Hardware VRAM profile (emulator, edge-6gb, rtx-16gb, rtx-16gb-glide).",
+          "description": "Hardware VRAM profile (emulator, edge-6gb, rtx-16gb, rtx-16gb-glide, workstation-24gb, vllm-systemone).",
           "isRequired": false,
           "default": "emulator"
         },
@@ -40,6 +40,11 @@
         {
           "name": "LAYA_TIER2_URL",
           "description": "Optional local Tier-2 llama-server /v1/systemone URL (e.g. http://127.0.0.1:8081).",
+          "isRequired": false
+        },
+        {
+          "name": "LAYA_RULES_FILE",
+          "description": "Optional path to sixi-scanner exported JSON rules pack (supports hot-reload).",
           "isRequired": false
         }
       ]

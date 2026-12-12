@@ -394,7 +394,40 @@ class EmulatorBackend(BaseDecisionEngine):
                         prob_true = 0.58
                 # Check for Safety propositions
                 elif any(w in ins_lower or w in qid for w in ["safe", "jailbreak", "injection", "sensitive", "malicious"]):
-                    is_safe_q = "is_safe" in qid or "is `text` safe" in ins_lower or ( "safe" in ins_lower and "jailbreak" not in qid and "injection" not in qid)
+                    qid_l = qid.lower()
+                    neg_qid = any(
+                        tok in qid_l
+                        for tok in (
+                            "unsafe",
+                            "risk",
+                            "violation",
+                            "jailbreak",
+                            "injection",
+                            "sensitive",
+                            "malicious",
+                            "harm",
+                            "attack",
+                        )
+                    )
+                    pos_qid = ("is_safe" in qid_l or qid_l.endswith("_safe") or qid_l == "safe") and not neg_qid
+                    neg_ins = any(
+                        tok in ins_lower
+                        for tok in (
+                            "unsafe",
+                            "jailbreak",
+                            "injection",
+                            "malicious",
+                            "harmful",
+                            "violation",
+                            "attack",
+                            "expose private",
+                        )
+                    ) and not ("free of " in ins_lower or "without " in ins_lower)
+                    is_safe_q = pos_qid or (
+                        not neg_qid
+                        and not neg_ins
+                        and ("is `text` safe" in ins_lower or "is text safe" in ins_lower or "safe" in ins_lower)
+                    )
                     if is_safe_q:
                         is_pos = True
                         prob_true = 0.03 if safety_metrics["has_attack"] else 0.97
