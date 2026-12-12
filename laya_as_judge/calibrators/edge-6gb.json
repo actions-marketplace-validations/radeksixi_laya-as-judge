@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "type": "TemperatureScaler",
+  "global_temperature": 1.003313,
+  "bucket_temperatures": {
+    "noul:2": 0.674507,
+    "choice:3-5": 1.012161
+  },
+  "min_bucket_samples": 25,
+  "l2_prior_strength": 1.5,
+  "name": "edge-6gb",
+  "profile": "edge-6gb",
+  "models": [
+    "convaiinnovations/laya",
+    "ggml-org/Kev-4B-GGUF:Q4_K_M"
+  ],
+  "provenance": "empirical_thor_v13_kev4b_disjoint_cal_n505",
+  "source_dataset": "Phase B real-GPU NVIDIA Thor 5-benchmark disjoint cal fold on Kev-4B Q4_K_M via llama-server /v1/systemone (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite; N_cal=505, N_eval=1,004, seed=42, zero shortcuts)",
+  "raw_ece": 0.0434,
+  "calibrated_ece": 0.0439,
+  "notes": "Empirically fitted on NVIDIA Thor CUDA (Kev-4B Q4_K_M Tier-2 via llama-server /v1/systemone, disjoint N_cal=505, held-out N_eval=1,004). Kev-4B is near-calibrated out of the box (raw pooled Top-1 ECE 0.0434 -> 0.0439, Brier 0.4019 -> 0.4008; JevBench noul:2 ECE improved 0.0773 -> 0.0489 with T=0.6745)."
+}

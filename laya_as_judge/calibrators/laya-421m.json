@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "type": "TemperatureScaler",
+  "global_temperature": 1.628819,
+  "bucket_temperatures": {
+    "noul:2": 1.048675,
+    "choice:3-5": 1.708596
+  },
+  "min_bucket_samples": 25,
+  "l2_prior_strength": 1.5,
+  "name": "laya-421m",
+  "profile": "standalone-torch",
+  "models": [
+    "convaiinnovations/laya"
+  ],
+  "provenance": "empirical_thor_v13_disjoint_cal_n505",
+  "source_dataset": "Phase B real-GPU NVIDIA Thor 5-benchmark disjoint cal fold (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite; N_cal=505, N_eval=1,004, seed=42, zero shortcuts)",
+  "raw_ece": 0.1249,
+  "calibrated_ece": 0.0775,
+  "notes": "Empirically fitted on NVIDIA Thor CUDA (Laya-421M, disjoint N_cal=505, held-out N_eval=1,004), reducing pooled Top-1 ECE by 38.0% (0.1249 -> 0.0775) and Brier from 0.6756 -> 0.6375 with 0.0% change to Top-1 accuracy."
+}

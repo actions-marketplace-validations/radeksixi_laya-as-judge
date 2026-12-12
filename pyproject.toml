@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "laya-as-judge"
-version = "1.2.0"
-description = "Production-ready, zero-output-token Decision, Judge, and Governance API engine (/v1/decisions, /v1/judge, /v1/judged-decision & hybrid Laya-Omega) — from $0 local edge to air-gapped enterprise, built alongside sixi.ai"
+version = "1.3.0"
+description = "Air-gapped Governed Decision, Judge & Gateway Routing Control Plane — zero-output-token multi-protocol Decisions (/v1/decisions, /v1beta/decisions, /v1/systemone), Judges, ActionGate, and Model/Tool/A2A Routing"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -24,7 +24,11 @@ keywords = [
     "rag-evaluation",
     "benchmarking",
     "ai-safety",
-    "ai-governance"
+    "ai-governance",
+    "mcp",
+    "a2a",
+    "model-router",
+    "tool-router",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -39,6 +43,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Security",
     "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
 ]
 dependencies = [
     "numpy>=1.20.0",
@@ -48,35 +53,46 @@ dependencies = [
 
 [project.optional-dependencies]
 laya = [
-    "laya>=0.3.0",
+    "laya>=0.4.23",
 ]
 mlx = [
     "mlx>=0.16.0; sys_platform == 'darwin'",
     "laya-mlx>=0.2.0; sys_platform == 'darwin'",
 ]
 torch = [
-    "laya>=0.3.0",
+    "laya>=0.4.23",
     "torch>=2.0.0",
     "transformers>=4.40.0",
     "safetensors>=0.4.0",
     "huggingface-hub>=0.20.0",
+]
+vega = [
+    "vegaml>=0.1.0",
+]
+http = [
+    "httpx>=0.27.0",
 ]
 benchmarks = [
     "datasets>=2.18.0",
     "huggingface-hub>=0.20.0",
 ]
 omega = [
-    "google-genai>=1.60.0",
+    "google-genai>=2.30.1",
     "Pillow>=10.0.0",
     "scikit-learn>=1.3.0",
+    "httpx>=0.27.0",
 ]
 server = [
     "fastapi>=0.115.0",
     "uvicorn>=0.30.0",
     "pydantic>=2.0.0",
+    "httpx>=0.27.0",
+]
+grpc = [
+    "grpcio>=1.62.0",
 ]
 all = [
-    "laya-as-judge[mlx,torch,laya,benchmarks,omega,server]",
+    "laya-as-judge[mlx,torch,laya,http,benchmarks,omega,server,grpc]",
 ]
 dev = [
     "pytest>=7.0.0",
@@ -101,6 +117,10 @@ Repository = "https://github.com/radeksixi/laya-as-judge"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["laya_as_judge*"]
+
+[tool.setuptools.package-data]
+laya_as_judge = ["py.typed", "calibrators/*.json"]
+"laya_as_judge.calibrators" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

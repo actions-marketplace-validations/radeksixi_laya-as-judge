@@ -28,7 +28,7 @@ inputs:
     required: false
     default: "0.05"
   output:
-    description: "Output report path (JSONL or SARIF 2.1.0)."
+    description: "Output report path (JSONL, JSON, or SARIF 2.1.0)."
     required: false
     default: "laya-eval-results.jsonl"
   format:
@@ -36,13 +36,21 @@ inputs:
     required: false
     default: "jsonl"
   backend:
-    description: "Engine backend ('emulator', 'auto', 'torch', 'mlx')."
+    description: "Engine backend for mode='eval' ('emulator', 'auto', 'laya', 'torch', 'mlx', 'vega', 'systemone', 'transformers', 'omega', 'gemini-tier2', 'openai-tier2')."
     required: false
     default: "emulator"
-  package-version:
-    description: "PyPI version specifier for laya-as-judge (default: latest v1.x)."
+  profile:
+    description: "Hardware VRAM profile for mode='rail-guard' or 'decision-bench' ('emulator', 'edge-6gb', 'rtx-16gb', 'rtx-16gb-glide', 'workstation-24gb', 'vllm-systemone')."
     required: false
-    default: ">=1.1.1,<2.0.0"
+    default: "emulator"
+  source:
+    description: "Dataset source for mode='rail-guard': 'fixture' (offline CI subset) or 'hf' (Hugging Face Hub)."
+    required: false
+    default: "fixture"
+  package-version:
+    description: "PyPI version specifier for laya-as-judge (default: latest v1.3.x)."
+    required: false
+    default: ">=1.3.0,<2.0.0"
   python-version:
     description: "Python version to set up."
     required: false
@@ -63,26 +71,39 @@ runs:
 
     - name: Install laya-as-judge from PyPI
       shell: bash
+      env:
+        INPUT_PACKAGE_VERSION: ${{ inputs.package-version }}
       run: |
+        set -euo pipefail
         python -m pip install --upgrade pip
-        pip install "laya-as-judge${{ inputs.package-version }}"
+        pip install "laya-as-judge${INPUT_PACKAGE_VERSION}"
 
     - name: Run Laya-as-a-Judge Gate
       shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_JUDGE: ${{ inputs.judge }}
+        INPUT_FILE: ${{ inputs.file }}
+        INPUT_BACKEND: ${{ inputs.backend }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_SOURCE: ${{ inputs.source }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_GATE_JUDGEMENT: ${{ inputs.gate-judgement }}
+        INPUT_MAX_FAILING: ${{ inputs.max-failing }}
       run: |
         set -euo pipefail
-        MODE="${{ inputs.mode }}"
-        if [ "$MODE" = "eval" ]; then
-          ARGS=(eval --judge "${{ inputs.judge }}" --file "${{ inputs.file }}" --backend "${{ inputs.backend }}" --output "${{ inputs.output }}" --format "${{ inputs.format }}")
-          if [ -n "${{ inputs.gate-judgement }}" ]; then
-            ARGS+=(--gate-judgement "${{ inputs.gate-judgement }}" --max-failing "${{ inputs.max-failing }}")
+        if [ "$INPUT_MODE" = "eval" ]; then
+          ARGS=(eval --judge "$INPUT_JUDGE" --file "$INPUT_FILE" --backend "$INPUT_BACKEND" --output "$INPUT_OUTPUT" --format "$INPUT_FORMAT")
+          if [ -n "$INPUT_GATE_JUDGEMENT" ]; then
+            ARGS+=(--gate-judgement "$INPUT_GATE_JUDGEMENT" --max-failing "$INPUT_MAX_FAILING")
           fi
           laya-judge "${ARGS[@]}"
-        elif [ "$MODE" = "rail-guard" ]; then
-          laya-judge rail-guard --source fixture --profile "${{ inputs.backend }}" --output "${{ inputs.output }}"
-        elif [ "$MODE" = "decision-bench" ]; then
-          laya-judge decision-bench --profile "${{ inputs.backend }}" > "${{ inputs.output }}"
+        elif [ "$INPUT_MODE" = "rail-guard" ]; then
+          laya-judge rail-guard --source "$INPUT_SOURCE" --profile "$INPUT_PROFILE" --output "$INPUT_OUTPUT"
+        elif [ "$INPUT_MODE" = "decision-bench" ]; then
+          laya-judge decision-bench --profile "$INPUT_PROFILE" > "$INPUT_OUTPUT"
         else
-          echo "Unsupported mode: $MODE" >&2
+          echo "Unsupported mode: $INPUT_MODE" >&2
           exit 2
         fi

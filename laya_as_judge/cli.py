@@ -22,6 +22,7 @@ from .judges import (
     FaithfulnessJudge,
     InstructionAdherenceJudge,
     PairwiseComparisonJudge,
+    RedTeamVerdictJudge,
     SafetyGuardJudge,
 )
 from .profiles import HARDWARE_PROFILES, build_local_profile_engines
@@ -36,7 +37,35 @@ JUDGE_REGISTRY = {
     "safety": SafetyGuardJudge,
     "pairwise": PairwiseComparisonJudge,
     "agent": AgentTrajectoryJudge,
+    "trajectory": AgentTrajectoryJudge,
+    "redteam": RedTeamVerdictJudge,
 }
+
+CLI_BACKENDS = [
+    "auto",
+    "emulator",
+    "laya",
+    "torch",
+    "mlx",
+    "vega",
+    "systemone",
+    "transformers",
+    "hf-decision",
+    "local-omega",
+    "omega",
+    "gemini",
+    "gemini-tier2",
+    "openai-tier2",
+]
+
+
+def _resolve_cli_backend(backend: str) -> str:
+    b = backend.strip().lower()
+    if b == "laya":
+        return "torch"
+    if b == "gemini-tier2":
+        return "gemini"
+    return b
 
 
 @click.group()
@@ -73,9 +102,16 @@ def main():
 @click.option(
     "--backend",
     "-b",
-    type=click.Choice(["auto", "mlx", "torch", "emulator"]),
+    type=click.Choice(CLI_BACKENDS),
     default="auto",
     help="Inference engine backend.",
+)
+@click.option(
+    "--explain",
+    type=click.Choice(["never", "on_fail", "on_uncertain", "always"]),
+    default="never",
+    show_default=True,
+    help="Explanation mode for judge reports.",
 )
 @click.option(
     "--output",
@@ -110,6 +146,7 @@ def eval(
     input_text: Optional[str],
     file_path: Optional[str],
     backend: str,
+    explain: str,
     output_path: Optional[str],
     output_format: str,
     gate_judgement: Optional[str],
@@ -119,7 +156,7 @@ def eval(
     import sys as _sys
 
     judge_cls = JUDGE_REGISTRY[judge]
-    judge_instance = judge_cls(backend=backend)
+    judge_instance = judge_cls(backend=_resolve_cli_backend(backend), explain=explain)
 
     if file_path:
         console.print(
@@ -133,28 +170,32 @@ def eval(
         if output_path and output_format == "sarif":
             sarif_results = []
             for idx, rep in enumerate(report.reports, start=1):
-                for crit_name, res in rep.judgements.items():
-                    failed = (isinstance(res, NoulResult) and not res.holds) or (
-                        gate_judgement is not None and crit_name == gate_judgement and not getattr(res, "holds", True)
-                    )
-                    if failed:
-                        sarif_results.append(
-                            {
-                                "ruleId": f"laya/{judge}/{crit_name}",
-                                "level": "error",
-                                "message": {
-                                    "text": f"Row {idx} failed '{crit_name}' (confidence={res.confidence:.3f}, backend={rep.backend})"
-                                },
-                                "locations": [
-                                    {
-                                        "physicalLocation": {
-                                            "artifactLocation": {"uri": str(file_path)},
-                                            "region": {"startLine": idx},
-                                        }
+                failing_list = list(
+                    rep.failing_criteria if rep.failing_criteria else rep.compute_failing_criteria()
+                )
+                failing_set = set(failing_list)
+                if gate_judgement is not None and gate_judgement not in rep.judgements:
+                    failing_set.add(gate_judgement)
+                for crit_name in sorted(failing_set):
+                    res = rep.judgements.get(crit_name)
+                    conf = float(getattr(res, "confidence", 0.0)) if res is not None else 0.0
+                    sarif_results.append(
+                        {
+                            "ruleId": f"laya/{judge}/{crit_name}",
+                            "level": "error",
+                            "message": {
+                                "text": f"Row {idx} failed '{crit_name}' (confidence={conf:.3f}, backend={rep.backend})"
+                            },
+                            "locations": [
+                                {
+                                    "physicalLocation": {
+                                        "artifactLocation": {"uri": str(file_path)},
+                                        "region": {"startLine": idx},
                                     }
-                                ],
-                            }
-                        )
+                                }
+                            ],
+                        }
+                    )
             sarif_doc = {
                 "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
                 "version": "2.1.0",
@@ -201,8 +242,11 @@ def eval(
                 _sys.exit(2)
             failing = 0
             for rep in report.reports:
+                failing_set = set(
+                    rep.failing_criteria if rep.failing_criteria else rep.compute_failing_criteria()
+                )
                 verdict = rep.judgements.get(gate_judgement)
-                if verdict is None or getattr(verdict, "holds", None) is not True:
+                if verdict is None or gate_judgement in failing_set:
                     failing += 1
             share = failing / total
             verdict_str = "REFUSED" if share > max_failing else "PASSED"
@@ -287,7 +331,7 @@ def benchmark(count: int, backend: str):
         "SIMULATED baseline built from assumed figures; no LLM is called.[/dim]"
     ))
 
-    judge = FaithfulnessJudge(backend=backend)
+    judge = FaithfulnessJudge(backend=_resolve_cli_backend(backend))
     runner = BenchmarkRunner(judge=judge)
 
     samples = [
@@ -404,7 +448,7 @@ def suite(
         engine_kwargs["device"] = device
 
     runner = DecisionBenchmarkSuite(
-        backend=backend,
+        backend=_resolve_cli_backend(backend),
         model_id=model_id,
         auto_route_checkpoints=auto_route,
         **engine_kwargs,
@@ -613,6 +657,23 @@ def profiles():
 @click.option("--cross-verify/--no-cross-verify", default=False, help="Enable cross-family decision re-scoring on Judge engine.")
 @click.option("--ingress-guard/--no-ingress-guard", default=False, help="Enable fast ingress safety guardrail before Decider.")
 @click.option("--rules-file", default=None, help="Optional path to sixi-scanner --export-laya JSON rules file (or raw sixi-scanner JSON report).")
+@click.option("--api-key", "api_keys", multiple=True, help="Optional Bearer API key(s) for /v1/* and /a2a/* (repeatable; or set LAYA_API_KEYS).")
+@click.option("--audit-log", "audit_log_path", default=None, type=click.Path(), help="Optional JSONL path for hash-chained AuditLogSink.")
+@click.option("--audit-hmac-key", default=None, help="Optional HMAC-SHA256 signing key for AuditLogSink (or LAYA_AUDIT_HMAC_KEY).")
+@click.option("--max-concurrency", default=16, show_default=True, type=int, help="Maximum concurrent engine requests.")
+@click.option("--enforce-policy-floors/--no-enforce-policy-floors", default=True, show_default=True, help="Block caller downgrade attempts on /v1/judged-decision and /a2a/v1.")
+@click.option("--min-audit-policy", type=click.Choice([p.value for p in AuditPolicy]), default=None, help="Optional minimum enforced audit policy floor.")
+@click.option("--floor-min-top1-prob", type=float, default=None, help="Optional minimum enforced min_top1_prob floor.")
+@click.option("--floor-min-margin", type=float, default=None, help="Optional minimum enforced min_margin floor.")
+@click.option("--locked-high-stakes-actions", default=None, help="Comma-separated high-stakes action labels locked by the server.")
+@click.option("--require-cross-verify/--no-require-cross-verify", default=False, help="Require cross-family verification floor on /v1/judged-decision.")
+@click.option(
+    "--builtin-calibrator/--no-builtin-calibrator",
+    "builtin_calibrator",
+    default=False,
+    show_default=True,
+    help="Auto-load the shipped built-in TemperatureScaler for the selected --profile (when available).",
+)
 @click.option("--fallback/--no-fallback", "fallback_to_emulator", default=True, show_default=True, help="Fall back to EmulatorBackend if neural runtime is not installed.")
 def serve(
     profile: str,
@@ -628,9 +689,21 @@ def serve(
     cross_verify: bool,
     ingress_guard: bool,
     rules_file: Optional[str],
+    api_keys: tuple,
+    audit_log_path: Optional[str],
+    audit_hmac_key: Optional[str],
+    max_concurrency: int,
+    enforce_policy_floors: bool,
+    min_audit_policy: Optional[str],
+    floor_min_top1_prob: Optional[float],
+    floor_min_margin: Optional[float],
+    locked_high_stakes_actions: Optional[str],
+    require_cross_verify: bool,
+    builtin_calibrator: bool,
     fallback_to_emulator: bool,
 ):
-    """Serve the 3-mode local text-only API: Decision (/v1/decisions, /v1/systemone), Judge (/v1/judge), and Hybrid (/v1/judged-decision)."""
+    """Serve the unified local API: Decisions (/v1/decisions, /v1beta/decisions, /v1/systemone), Judge (/v1/judge), Governance (/v1/judged-decision), and Routing (/v1/route/*)."""
+    import os
     try:
         import uvicorn
     except ImportError as exc:
@@ -639,6 +712,18 @@ def serve(
         ) from exc
 
     from .server import create_app
+
+    resolved_keys = []
+    for raw_k in api_keys:
+        for piece in str(raw_k).split(","):
+            if piece.strip():
+                resolved_keys.append(piece.strip())
+    eff_hmac = audit_hmac_key or os.environ.get("LAYA_AUDIT_HMAC_KEY")
+    locked_hs = (
+        [x.strip() for x in locked_high_stakes_actions.split(",") if x.strip()]
+        if locked_high_stakes_actions
+        else None
+    )
 
     app = create_app(
         profile=profile,
@@ -649,10 +734,21 @@ def serve(
         tier2_model=tier2_model,
         device=device,
         fallback_to_emulator=fallback_to_emulator,
+        use_builtin_calibrator=builtin_calibrator,
         default_audit_policy=audit_policy,
         cross_verify=cross_verify,
         run_ingress_guard=ingress_guard,
         rules_file=rules_file,
+        api_keys=resolved_keys if resolved_keys else None,
+        audit_log_path=audit_log_path,
+        audit_hmac_key=eff_hmac,
+        max_concurrency=max_concurrency,
+        enforce_policy_floors=enforce_policy_floors,
+        min_audit_policy=min_audit_policy,
+        floor_min_top1_prob=floor_min_top1_prob,
+        floor_min_margin=floor_min_margin,
+        locked_high_stakes_actions=locked_hs,
+        require_cross_verify=require_cross_verify,
     )
 
     hw = app.state.hardware_profile
@@ -671,6 +767,304 @@ def serve(
         )
     )
     uvicorn.run(app, host=host, port=port)
+
+
+def _parse_upstream_args(upstreams: tuple) -> list:
+    """Parse repeatable `--upstream name=url` CLI flags into `UpstreamMcpServer` instances."""
+    from .mcp_http_proxy import UpstreamMcpServer
+
+    parsed = []
+    seen_names = set()
+    for raw in upstreams:
+        text = str(raw).strip()
+        if "=" not in text:
+            raise click.ClickException(
+                f"Invalid --upstream value {raw!r}; expected 'name=url' (e.g. billing=http://127.0.0.1:9001/mcp)."
+            )
+        name, url = text.split("=", 1)
+        name = name.strip()
+        url = url.strip()
+        if not name or not url:
+            raise click.ClickException(
+                f"Invalid --upstream value {raw!r}; both server name and URL must be non-empty."
+            )
+        if name in seen_names:
+            raise click.ClickException(f"Duplicate --upstream name '{name}'.")
+        seen_names.add(name)
+        parsed.append(UpstreamMcpServer(name=name, url=url))
+    return parsed
+
+
+@main.command("serve-grpc")
+@click.option(
+    "--profile",
+    "-p",
+    type=click.Choice(list(HARDWARE_PROFILES.keys())),
+    default="emulator",
+    show_default=True,
+    help="Hardware VRAM profile.",
+)
+@click.option("--host", default="0.0.0.0", show_default=True, help="Bind gRPC host address.")
+@click.option("--port", default=50051, show_default=True, type=int, help="Bind gRPC port.")
+@click.option("--tier1-url", default=None, help="Optional HTTP base URL for a local Tier-1 SystemOne server.")
+@click.option("--tier2-url", default=None, help="Optional HTTP base URL for a local Tier-2 SystemOne server.")
+@click.option("--rules-file", default=None, help="Optional path to sixi-scanner JSON rules file.")
+@click.option(
+    "--builtin-calibrator/--no-builtin-calibrator",
+    "builtin_calibrator",
+    default=False,
+    show_default=True,
+    help="Auto-load the shipped built-in TemperatureScaler for the selected --profile (when available).",
+)
+@click.option("--fallback/--no-fallback", "fallback_to_emulator", default=True, show_default=True, help="Fall back to EmulatorBackend if neural runtime is not installed.")
+def serve_grpc(
+    profile: str,
+    host: str,
+    port: int,
+    tier1_url: Optional[str],
+    tier2_url: Optional[str],
+    rules_file: Optional[str],
+    builtin_calibrator: bool,
+    fallback_to_emulator: bool,
+):
+    """Serve Envoy ext_proc v3, Envoy ext_authz v3 & Agentgateway ExtMCP over gRPC."""
+    from .grpc_sidecar import (
+        AgentgatewayExtMCPHandler,
+        EnvoyExtAuthzHandler,
+        EnvoyExtProcHandler,
+        GrpcUnavailableError,
+        LayaGrpcSidecarServer,
+    )
+    from .integrations.sixi_scanner import McpSchemaPinGuard, load_sixi_scanner_rules
+    from .model_router import ModelRouter
+    from .profiles import resolve_profile_calibrator
+    from .tool_router import ToolRouter
+
+    cal = resolve_profile_calibrator(profile, use_builtin_calibrator=builtin_calibrator)
+    decider, judge_eng, guard_eng, hw = build_local_profile_engines(
+        profile_name=profile,
+        tier1_url=tier1_url,
+        tier2_url=tier2_url,
+        fallback_to_emulator=fallback_to_emulator,
+        calibrator=cal,
+        use_builtin_calibrator=builtin_calibrator,
+    )
+
+    policy_rules = []
+    if rules_file:
+        pack = load_sixi_scanner_rules(rules_file)
+        policy_rules = list(pack.policy_rules())
+
+    judged_engine = JudgedDecisionEngine(
+        decider_engine=decider,
+        judge_engine=judge_eng,
+        guard_engine=guard_eng,
+        policy_rules=policy_rules,
+        calibrator=cal,
+    )
+    model_router = ModelRouter(engine=decider)
+    tool_router = ToolRouter(engine=decider)
+    schema_pin_guard = McpSchemaPinGuard(pin_on_first_seen=True)
+
+    sidecar = LayaGrpcSidecarServer(
+        ext_proc=EnvoyExtProcHandler(model_router=model_router, guard_engine=judged_engine),
+        ext_authz=EnvoyExtAuthzHandler(guard_engine=judged_engine),
+        ext_mcp=AgentgatewayExtMCPHandler(
+            tool_router=tool_router,
+            guard_engine=judged_engine,
+            schema_pin_guard=schema_pin_guard,
+        ),
+        host=host,
+        port=port,
+    )
+
+    console.print(
+        Panel.fit(
+            f"[bold cyan]Laya-as-a-Judge v{__version__} gRPC Sidecar Server[/bold cyan] — Profile: [bold green]{hw.name}[/bold green]\n"
+            f"Address: [bold]grpc://{host}:{port}[/bold] | Built-in Calibrator: [cyan]{'loaded' if cal is not None else 'off'}[/cyan]\n"
+            f"Services: [yellow]envoy.service.ext_proc.v3.ExternalProcessor[/yellow], "
+            f"[magenta]envoy.service.auth.v3.Authorization[/magenta], "
+            f"[green]laya.gateway.ext.v1.AgentgatewayExtMCP[/green]",
+            border_style="cyan",
+        )
+    )
+    try:
+        sidecar.serve()
+    except GrpcUnavailableError as exc:
+        raise click.ClickException(
+            'gRPC runtime is not installed. Install gRPC extras via: pip install "laya-as-judge[grpc]"'
+        ) from exc
+
+
+@main.command("serve-mcp-proxy")
+@click.option(
+    "--upstream",
+    "-u",
+    "upstreams",
+    multiple=True,
+    help="Upstream Streamable HTTP MCP server as name=url (repeatable, e.g. --upstream billing=http://127.0.0.1:9001/mcp).",
+)
+@click.option(
+    "--profile",
+    "-p",
+    type=click.Choice(list(HARDWARE_PROFILES.keys())),
+    default="emulator",
+    show_default=True,
+    help="Hardware VRAM profile.",
+)
+@click.option("--host", default="127.0.0.1", show_default=True, help="Bind HTTP host address.")
+@click.option("--port", default=8001, show_default=True, type=int, help="Bind HTTP port.")
+@click.option("--top-k", default=8, show_default=True, type=int, help="Maximum tools returned by ToolRouter on tools/list.")
+@click.option(
+    "--route-mode",
+    type=click.Choice(["eager", "deferred"]),
+    default="eager",
+    show_default=True,
+    help="Tool routing manifest mode ('eager' or SEP-1821 'deferred').",
+)
+@click.option("--rules-file", default=None, help="Optional path to sixi-scanner JSON rules file.")
+@click.option(
+    "--api-key",
+    "api_keys",
+    multiple=True,
+    help="Optional Bearer API key(s) protecting /mcp (repeatable; or set LAYA_API_KEYS).",
+)
+@click.option("--tier1-url", default=None, help="Optional HTTP base URL for a local Tier-1 SystemOne server.")
+@click.option("--tier2-url", default=None, help="Optional HTTP base URL for a local Tier-2 SystemOne server.")
+@click.option(
+    "--builtin-calibrator/--no-builtin-calibrator",
+    "builtin_calibrator",
+    default=False,
+    show_default=True,
+    help="Auto-load the shipped built-in TemperatureScaler for the selected --profile (when available).",
+)
+@click.option("--fallback/--no-fallback", "fallback_to_emulator", default=True, show_default=True, help="Fall back to EmulatorBackend if neural runtime is not installed.")
+def serve_mcp_proxy(
+    upstreams: tuple,
+    profile: str,
+    host: str,
+    port: int,
+    top_k: int,
+    route_mode: str,
+    rules_file: Optional[str],
+    api_keys: tuple,
+    tier1_url: Optional[str],
+    tier2_url: Optional[str],
+    builtin_calibrator: bool,
+    fallback_to_emulator: bool,
+):
+    """Serve the federated Streamable HTTP MCP Gateway Proxy (`POST /mcp` + `DELETE /mcp`)."""
+    import hmac
+    import os
+
+    if not upstreams:
+        raise click.ClickException(
+            "At least one --upstream name=url must be provided (e.g. --upstream billing=http://127.0.0.1:9001/mcp)."
+        )
+    parsed_upstreams = _parse_upstream_args(upstreams)
+
+    try:
+        import uvicorn
+    except ImportError as exc:
+        raise click.ClickException(
+            "uvicorn is not installed. Install server extras via: pip install 'laya-as-judge[server]'"
+        ) from exc
+
+    resolved_keys = []
+    for raw_k in api_keys:
+        for piece in str(raw_k).split(","):
+            if piece.strip():
+                resolved_keys.append(piece.strip())
+
+    try:
+        from .server import create_app
+
+        asgi_app = create_app(
+            profile=profile,
+            tier1_url=tier1_url,
+            tier2_url=tier2_url,
+            fallback_to_emulator=fallback_to_emulator,
+            rules_file=rules_file,
+            api_keys=resolved_keys if resolved_keys else None,
+            use_builtin_calibrator=builtin_calibrator,
+            mcp_upstreams=parsed_upstreams,
+            mcp_top_k_tools=top_k,
+            mcp_tool_route_mode=route_mode,
+        )
+        runtime_mode = "FastAPI"
+    except ImportError:
+        from .integrations.sixi_scanner import McpSchemaPinGuard, load_sixi_scanner_rules
+        from .mcp_http_proxy import StreamableHttpMcpProxy, create_mcp_http_asgi_app
+        from .profiles import resolve_profile_calibrator
+        from .tool_router import ToolRouter
+
+        cal = resolve_profile_calibrator(profile, use_builtin_calibrator=builtin_calibrator)
+        decider, judge_eng, guard_eng, _ = build_local_profile_engines(
+            profile_name=profile,
+            tier1_url=tier1_url,
+            tier2_url=tier2_url,
+            fallback_to_emulator=fallback_to_emulator,
+            calibrator=cal,
+            use_builtin_calibrator=builtin_calibrator,
+        )
+        policy_rules = list(load_sixi_scanner_rules(rules_file).policy_rules()) if rules_file else []
+        judged_engine = JudgedDecisionEngine(
+            decider_engine=decider,
+            judge_engine=judge_eng,
+            guard_engine=guard_eng,
+            policy_rules=policy_rules,
+            calibrator=cal,
+        )
+        proxy = StreamableHttpMcpProxy(
+            upstreams=parsed_upstreams,
+            tool_router=ToolRouter(engine=decider),
+            guard_engine=judged_engine,
+            schema_pin_guard=McpSchemaPinGuard(pin_on_first_seen=True),
+            top_k_tools=top_k,
+            tool_route_mode=route_mode,
+        )
+        base_asgi = create_mcp_http_asgi_app(proxy, path="/mcp")
+        eff_keys = tuple(resolved_keys) if resolved_keys else tuple(
+            k.strip() for k in os.environ.get("LAYA_API_KEYS", "").split(",") if k.strip()
+        )
+        if eff_keys:
+            async def _authed_asgi(scope, receive, send):
+                if scope.get("type") == "http":
+                    hdrs = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in (scope.get("headers") or [])}
+                    auth_val = hdrs.get("authorization", "")
+                    token = auth_val[7:].strip() if auth_val.lower().startswith("bearer ") else ""
+                    if not (token and any(hmac.compare_digest(token, k) for k in eff_keys)):
+                        body = json.dumps({"detail": "Invalid or missing Bearer API key."}).encode("utf-8")
+                        await send(
+                            {
+                                "type": "http.response.start",
+                                "status": 401,
+                                "headers": [
+                                    (b"content-type", b"application/json"),
+                                    (b"www-authenticate", b"Bearer"),
+                                    (b"content-length", str(len(body)).encode("latin-1")),
+                                ],
+                            }
+                        )
+                        await send({"type": "http.response.body", "body": body})
+                        return
+                await base_asgi(scope, receive, send)
+
+            asgi_app = _authed_asgi
+        else:
+            asgi_app = base_asgi
+        runtime_mode = "ASGI"
+
+    upstream_summary = ", ".join(f"{u.name}={u.url}" for u in parsed_upstreams)
+    console.print(
+        Panel.fit(
+            f"[bold cyan]Laya-as-a-Judge v{__version__} Streamable HTTP MCP Proxy ({runtime_mode})[/bold cyan]\n"
+            f"Endpoint: [bold]http://{host}:{port}/mcp[/bold] (POST + DELETE) | Profile: [bold green]{profile}[/bold green]\n"
+            f"Route Mode: [yellow]{route_mode}[/yellow] | Top-K: [magenta]{top_k}[/magenta] | Upstreams: [white]{upstream_summary}[/white]",
+            border_style="cyan",
+        )
+    )
+    uvicorn.run(asgi_app, host=host, port=port)
 
 
 @main.command("judged-decision")
@@ -870,7 +1264,17 @@ def rail_guard_cmd(
 )
 @click.option("--tier1-url", default=None, help="Optional Tier-1 SystemOne server URL (or LAYA_TIER1_URL).")
 @click.option("--tier2-url", default=None, help="Optional Tier-2 SystemOne server URL (or LAYA_TIER2_URL).")
-def mcp_cmd(profile: Optional[str], tier1_url: Optional[str], tier2_url: Optional[str]):
+@click.option("--rules-file", default=None, help="Optional sixi-scanner JSON rules file (or LAYA_RULES_FILE).")
+@click.option("--audit-log", "audit_log_path", default=None, type=click.Path(), help="Optional JSONL AuditLogSink path.")
+@click.option("--enforce-policy-floors/--no-enforce-policy-floors", default=True, show_default=True, help="Block caller downgrade attempts on laya_judged_decision.")
+def mcp_cmd(
+    profile: Optional[str],
+    tier1_url: Optional[str],
+    tier2_url: Optional[str],
+    rules_file: Optional[str],
+    audit_log_path: Optional[str],
+    enforce_policy_floors: bool,
+):
     """Run the zero-dependency Model Context Protocol (MCP) stdio JSON-RPC 2.0 server."""
     import os
     from .mcp_server import LayaMCPServer
@@ -878,13 +1282,190 @@ def mcp_cmd(profile: Optional[str], tier1_url: Optional[str], tier2_url: Optiona
     eff_profile = profile or os.environ.get("LAYA_PROFILE") or "emulator"
     eff_t1 = tier1_url or os.environ.get("LAYA_TIER1_URL")
     eff_t2 = tier2_url or os.environ.get("LAYA_TIER2_URL")
+    eff_rules = rules_file or os.environ.get("LAYA_RULES_FILE")
     server = LayaMCPServer(
         profile=eff_profile,
         tier1_url=eff_t1,
         tier2_url=eff_t2,
+        rules_file=eff_rules,
+        audit_log_path=audit_log_path,
+        enforce_policy_floors=enforce_policy_floors,
         fallback_to_emulator=True,
     )
     server.serve_stdio()
+
+
+@main.command("adapt")
+@click.option(
+    "--file",
+    "-f",
+    "examples_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False),
+    help="Path to JSON or JSONL file of labeled examples ({state, expected}).",
+)
+@click.option(
+    "--questions",
+    "-q",
+    "questions_arg",
+    required=True,
+    help="Typed decision questions as a JSON string or path to a JSON file.",
+)
+@click.option(
+    "--profile",
+    "-p",
+    type=click.Choice(list(HARDWARE_PROFILES.keys())),
+    default="emulator",
+    show_default=True,
+    help="Hardware profile (used when --backend is omitted).",
+)
+@click.option(
+    "--backend",
+    "-b",
+    type=click.Choice(CLI_BACKENDS),
+    default=None,
+    help="Optional explicit engine backend override.",
+)
+@click.option("--tier1-url", default=None, help="Optional Tier-1 SystemOne HTTP URL.")
+@click.option("--tier2-url", default=None, help="Optional Tier-2 SystemOne HTTP URL.")
+@click.option("--fit-ttt/--no-fit-ttt", default=True, show_default=True, help="Fit Vega/local TTT heads if supported.")
+@click.option("--fit-multipliers/--no-fit-multipliers", default=True, show_default=True, help="Fit per-question class multipliers (Omega).")
+@click.option("--fit-temperature/--no-fit-temperature", default=True, show_default=True, help="Fit post-hoc TemperatureScaler.")
+@click.option("--scope", type=click.Choice(["local", "tier2", "both"]), default="local", show_default=True)
+@click.option("--l2-shrinkage", default=0.01, show_default=True, type=float)
+@click.option("--output", "-o", "output_path", default=None, type=click.Path(), help="Optional path to save fitted adapter/calibrator JSON.")
+def adapt_cmd(
+    examples_path: str,
+    questions_arg: str,
+    profile: str,
+    backend: Optional[str],
+    tier1_url: Optional[str],
+    tier2_url: Optional[str],
+    fit_ttt: bool,
+    fit_multipliers: bool,
+    fit_temperature: bool,
+    scope: str,
+    l2_shrinkage: float,
+    output_path: Optional[str],
+):
+    """Run on-prem few-shot adaptation (`OmegaDecisionEngine.adapt` or `TemperatureScaler` calibration)."""
+    import numpy as np
+    from .calibration import (
+        TemperatureScaler,
+        accuracy_score,
+        bucket_key_for_question,
+        rescale_probabilities,
+        top1_ece,
+    )
+    from .engine import get_engine
+    from .engine.http_systemone_backend import _extract_simplex_from_answer, normalize_decision_questions
+    from .omega import OmegaDecisionEngine
+    from .server import _resolve_gold_index_for_adapt
+
+    # Load labeled examples (supports JSON array or JSONL)
+    raw_text = Path(examples_path).expanduser().read_text(encoding="utf-8").strip()
+    if not raw_text:
+        raise click.ClickException("Examples file is empty.")
+    try:
+        parsed = json.loads(raw_text)
+        examples = list(parsed) if isinstance(parsed, list) else [parsed]
+    except json.JSONDecodeError:
+        examples = [json.loads(line) for line in raw_text.splitlines() if line.strip()]
+
+    # Load questions from file path or inline JSON
+    q_candidate = questions_arg[1:] if questions_arg.startswith("@") else questions_arg
+    q_file = Path(q_candidate).expanduser()
+    if q_file.exists() and q_file.is_file():
+        questions = json.loads(q_file.read_text(encoding="utf-8"))
+    else:
+        try:
+            questions = json.loads(questions_arg)
+        except json.JSONDecodeError as exc:
+            raise click.ClickException(f"Invalid --questions JSON or file path: {exc}") from exc
+
+    norm_q = normalize_decision_questions(questions)
+
+    if backend is not None:
+        engine = get_engine(_resolve_cli_backend(backend))
+    else:
+        engine, _, _, _ = build_local_profile_engines(
+            profile_name=profile,
+            tier1_url=tier1_url,
+            tier2_url=tier2_url,
+            fallback_to_emulator=True,
+        )
+
+    if isinstance(engine, OmegaDecisionEngine) or hasattr(engine, "adapt"):
+        summary = engine.adapt(
+            examples,
+            norm_q,
+            fit_ttt=fit_ttt,
+            fit_multipliers=fit_multipliers,
+            fit_temperature=fit_temperature,
+            scope=scope,
+            l2_shrinkage=l2_shrinkage,
+            save_path=output_path,
+        )
+        out = {"mode": "omega_adapt", "model": engine.model_id, "saved_to": output_path, **summary}
+    else:
+        states = [ex.get("state") if ex.get("state") is not None else ex.get("input") for ex in examples]
+        raw_outs = engine.predict_batch(states, norm_q)
+        pooled_probs = []
+        pooled_golds = []
+        pooled_buckets = []
+        fitted_qids = set()
+        for res, ex in zip(raw_outs, examples):
+            exp = ex.get("expected") if ex.get("expected") is not None else ex.get("labels") or {}
+            ans_map = res.get("answers") or {}
+            for qid, qspec in norm_q.items():
+                if qid not in exp or qid not in ans_map:
+                    continue
+                labels, probs = _extract_simplex_from_answer(ans_map[qid], qspec)
+                gold_idx = _resolve_gold_index_for_adapt(exp[qid], labels, qspec["type"])
+                if gold_idx is None:
+                    continue
+                pooled_probs.append(probs)
+                pooled_golds.append(gold_idx)
+                pooled_buckets.append(bucket_key_for_question(qspec["type"], len(labels)))
+                fitted_qids.add(qid)
+
+        scaler = TemperatureScaler()
+        metrics_dict = {}
+        if pooled_probs:
+            preds = [int(np.argmax(p)) for p in pooled_probs]
+            raw_top1 = [float(np.max(p)) for p in pooled_probs]
+            corr = [1.0 if pr == g else 0.0 for pr, g in zip(preds, pooled_golds)]
+            before_acc = accuracy_score(pooled_golds, preds)
+            before_ece = top1_ece(raw_top1, corr)
+            if fit_temperature and len(pooled_probs) >= 2:
+                scaler.fit(pooled_probs, pooled_golds, buckets=pooled_buckets)
+            cal_top1 = [
+                float(np.max(rescale_probabilities(p, scaler.bucket_temperatures.get(b, scaler.global_temperature))))
+                for p, b in zip(pooled_probs, pooled_buckets)
+            ]
+            after_ece = top1_ece(cal_top1, corr)
+            metrics_dict = {
+                "samples": len(pooled_probs),
+                "before_accuracy": round(before_acc, 4),
+                "after_accuracy": round(before_acc, 4),
+                "before_top1_ece": round(before_ece, 4),
+                "after_top1_ece": round(after_ece, 4),
+                "global_temperature": round(float(scaler.global_temperature), 4),
+            }
+            if output_path:
+                scaler.save(output_path)
+
+        out = {
+            "mode": "temperature_calibration",
+            "model": engine.model_id,
+            "num_examples": len(examples),
+            "fitted_questions": sorted(fitted_qids),
+            "temperature_scaler": scaler.to_dict() if pooled_probs else None,
+            "saved_to": output_path,
+            "metrics": metrics_dict,
+        }
+
+    click.echo(json.dumps(out, indent=2))
 
 
 @main.command("verify-sixi")

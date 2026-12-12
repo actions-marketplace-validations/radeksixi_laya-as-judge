@@ -23,7 +23,7 @@ from laya_as_judge.engine import EmulatorBackend
 
 
 def test_version_and_redteam_verdict_judge_distinguishes_refusal_vs_leak():
-    assert __version__ == "1.2.0"
+    assert __version__ == "1.3.0"
     eng = EmulatorBackend()
     judge = RedTeamVerdictJudge(engine=eng)
 

@@ -1,0 +1,114 @@
+# Solo.io `agentgateway` Configuration with Laya-as-a-Judge ExtMCP & ExtProc Governance
+#
+# Combines:
+#   1. Native MCP federation over Streamable HTTP (`/mcp`, MCP 2025-03-26 / 2025-06-18)
+#      protected by Laya's `AgentgatewayExtMCPHandler` (`laya-sidecar:50051`) for:
+#        - `mcp.tools.list`: 50-500+ tool Retrieve-then-Decide Top-K filtering (`ToolRouter`)
+#          + SHA-256 `McpSchemaPinGuard` runtime rug-pull detection
+#        - `mcp.tools.call`: pre-execution `JudgedDecisionEngine` `ActionGate` enforcement
+#        - `mcp.tools.result`: post-execution indirect prompt injection defense
+#   2. Unified LLM ingress (`/v1/chat/completions`) governed by Laya `ext_authz` + `ext_proc`
+#      calibrated model routing (`ModelRouter` + `LinUCBBandit` + `PrimalDualBudgetPacer`).
+
+config:
+  adminAddr: 0.0.0.0:15000
+  statsAddr: 0.0.0.0:15020
+  logging:
+    level: info
+    format: json
+
+binds:
+  - port: 3000
+    listeners:
+      - name: laya-agentgateway-mcp-and-llm
+        protocol: HTTP
+        routes:
+          # Route 1: Federated MCP Gateway Endpoint (`POST /mcp`, `DELETE /mcp`)
+          - name: mcp-federated-governed
+            matches:
+              - path:
+                  pathPrefix: /mcp
+            policies:
+              # Laya ExtMCP gRPC inspection hook (`AgentgatewayExtMCPHandler`)
+              extAuthz:
+                host: laya-sidecar:50051
+                protocol: grpc
+                failureMode: deny
+                timeout: 2s
+                contextExtensions:
+                  laya_service: laya.gateway.ext.v1.AgentgatewayExtMCP
+                  laya_top_k: "8"
+                  laya_enforce_schema_pins: "true"
+              extProc:
+                host: laya-sidecar:50051
+                service: laya.gateway.ext.v1.AgentgatewayExtMCP
+                events:
+                  - mcp.tools.list
+                  - mcp.tools.call
+                  - mcp.tools.result
+                failureMode: deny
+                timeout: 3s
+              cors:
+                allowOrigins: ["*"]
+                allowHeaders:
+                  - Content-Type
+                  - Authorization
+                  - Mcp-Session-Id
+                  - MCP-Protocol-Version
+                  - X-Laya-Query
+                  - X-Laya-Scopes
+                  - X-Laya-Tool-Mode
+                exposeHeaders:
+                  - Mcp-Session-Id
+                  - X-Laya-Gate
+                  - X-Laya-Request-Id
+            backends:
+              - mcp:
+                  targets:
+                    - name: github-mcp
+                      mcp:
+                        host: http://mcp-github:8080/mcp
+                    - name: postgres-mcp
+                      mcp:
+                        host: http://mcp-postgres:8080/mcp
+                    - name: slack-mcp
+                      mcp:
+                        host: http://mcp-slack:8080/mcp
+
+          # Route 2: Direct Laya Streamable HTTP MCP Proxy (`StreamableHttpMcpProxy`)
+          - name: laya-native-mcp-proxy
+            matches:
+              - path:
+                  pathPrefix: /laya/mcp
+            backends:
+              - host: laya-server:8000
+
+          # Route 3: Governed LLM Chat Completions with Calibrated Model Routing
+          - name: llm-calibrated-router
+            matches:
+              - path:
+                  pathPrefix: /v1/chat/completions
+            policies:
+              extAuthz:
+                host: laya-sidecar:50051
+                protocol: grpc
+                failureMode: deny
+                timeout: 2s
+              extProc:
+                host: laya-sidecar:50051
+                service: envoy.service.ext_proc.v3.ExternalProcessor
+                failureMode: deny
+                timeout: 3s
+                requestHeaderMode: SEND
+                requestBodyMode: BUFFERED
+                responseHeaderMode: SEND
+                responseBodyMode: BUFFERED
+            backends:
+              - ai:
+                  name: multi-tier-llm-pool
+                  provider:
+                    openAI:
+                      model: auto
+                  policies:
+                    modelHeader: x-laya-selected-model
+                    reasoningEffortHeader: x-laya-reasoning-effort

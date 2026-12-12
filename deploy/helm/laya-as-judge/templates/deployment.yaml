@@ -1,0 +1,234 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "laya-as-judge.fullname" . }}
+  labels:
+    {{- include "laya-as-judge.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.hpa.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "laya-as-judge.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "laya-as-judge.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if and .Values.gpu.enabled .Values.gpu.runtimeClassName }}
+      runtimeClassName: {{ .Values.gpu.runtimeClassName | quote }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ .Chart.Name }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - laya-judge
+          args:
+            - serve
+            - --profile
+            - {{ .Values.laya.profile | quote }}
+            - --host
+            - {{ .Values.laya.host | quote }}
+            - --port
+            - {{ .Values.laya.port | quote }}
+            - --audit-policy
+            - {{ .Values.laya.auditPolicy | quote }}
+            - --max-concurrency
+            - {{ .Values.laya.maxConcurrency | quote }}
+            {{- if .Values.laya.tier1Backend }}
+            - --tier1-backend
+            - {{ .Values.laya.tier1Backend | quote }}
+            {{- end }}
+            {{- if .Values.laya.tier1Model }}
+            - --tier1-model
+            - {{ .Values.laya.tier1Model | quote }}
+            {{- end }}
+            {{- if .Values.laya.tier1Url }}
+            - --tier1-url
+            - {{ .Values.laya.tier1Url | quote }}
+            {{- end }}
+            {{- if .Values.laya.tier2Url }}
+            - --tier2-url
+            - {{ .Values.laya.tier2Url | quote }}
+            {{- end }}
+            {{- if .Values.laya.tier2Model }}
+            - --tier2-model
+            - {{ .Values.laya.tier2Model | quote }}
+            {{- end }}
+            {{- if .Values.laya.device }}
+            - --device
+            - {{ .Values.laya.device | quote }}
+            {{- end }}
+            {{- if .Values.laya.crossVerify }}
+            - --cross-verify
+            {{- end }}
+            {{- if .Values.laya.ingressGuard }}
+            - --ingress-guard
+            {{- end }}
+            {{- if .Values.laya.fallbackToEmulator }}
+            - --fallback
+            {{- else }}
+            - --no-fallback
+            {{- end }}
+            {{- if .Values.enforcePolicyFloors.enabled }}
+            - --enforce-policy-floors
+            {{- else }}
+            - --no-enforce-policy-floors
+            {{- end }}
+            {{- if .Values.enforcePolicyFloors.minAuditPolicy }}
+            - --min-audit-policy
+            - {{ .Values.enforcePolicyFloors.minAuditPolicy | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .Values.enforcePolicyFloors.floorMinTop1Prob) }}
+            - --floor-min-top1-prob
+            - {{ .Values.enforcePolicyFloors.floorMinTop1Prob | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .Values.enforcePolicyFloors.floorMinMargin) }}
+            - --floor-min-margin
+            - {{ .Values.enforcePolicyFloors.floorMinMargin | quote }}
+            {{- end }}
+            {{- if .Values.enforcePolicyFloors.lockedHighStakesActions }}
+            - --locked-high-stakes-actions
+            - {{ join "," .Values.enforcePolicyFloors.lockedHighStakesActions | quote }}
+            {{- end }}
+            {{- if .Values.enforcePolicyFloors.requireCrossVerify }}
+            - --require-cross-verify
+            {{- end }}
+            {{- if .Values.rulesConfigMap.enabled }}
+            - --rules-file
+            - {{ printf "%s/%s" (trimSuffix "/" .Values.rulesConfigMap.mountPath) .Values.rulesConfigMap.filename | quote }}
+            {{- end }}
+            {{- if .Values.auditLog.enabled }}
+            - --audit-log
+            - {{ printf "%s/%s" (trimSuffix "/" .Values.auditLog.mountPath) .Values.auditLog.filename | quote }}
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "laya-as-judge.fullname" . }}-config
+          {{- if or .Values.apiKeys.secretRef.name (and .Values.auditLog.enabled .Values.auditLog.hmacSecretRef.name) .Values.extraEnv }}
+          env:
+            {{- if .Values.apiKeys.secretRef.name }}
+            - name: LAYA_API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.apiKeys.secretRef.name | quote }}
+                  key: {{ .Values.apiKeys.secretRef.key | default "api-keys" | quote }}
+            {{- end }}
+            {{- if and .Values.auditLog.enabled .Values.auditLog.hmacSecretRef.name }}
+            - name: LAYA_AUDIT_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auditLog.hmacSecretRef.name | quote }}
+                  key: {{ .Values.auditLog.hmacSecretRef.key | default "hmac-key" | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.laya.port }}
+              protocol: TCP
+            {{- if .Values.laya.grpcEnabled }}
+            - name: grpc
+              containerPort: {{ .Values.laya.grpcPort }}
+              protocol: TCP
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.liveness.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readiness.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.startup.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.startup.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          resources:
+            requests:
+              {{- toYaml .Values.resources.requests | nindent 14 }}
+              {{- if .Values.gpu.enabled }}
+              {{ .Values.gpu.resourceName | default "nvidia.com/gpu" }}: {{ .Values.gpu.count | default 1 }}
+              {{- end }}
+            limits:
+              {{- toYaml .Values.resources.limits | nindent 14 }}
+              {{- if .Values.gpu.enabled }}
+              {{ .Values.gpu.resourceName | default "nvidia.com/gpu" }}: {{ .Values.gpu.count | default 1 }}
+              {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: cache
+              mountPath: /var/cache/laya
+            {{- if .Values.auditLog.enabled }}
+            - name: audit-log
+              mountPath: {{ .Values.auditLog.mountPath | quote }}
+            {{- end }}
+            {{- if .Values.rulesConfigMap.enabled }}
+            - name: rules
+              mountPath: {{ .Values.rulesConfigMap.mountPath | quote }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}
+        {{- if .Values.auditLog.enabled }}
+        - name: audit-log
+          {{- if and .Values.auditLog.persistence.enabled .Values.auditLog.persistence.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.auditLog.persistence.existingClaim | quote }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        {{- if .Values.rulesConfigMap.enabled }}
+        - name: rules
+          configMap:
+            name: {{ include "laya-as-judge.rulesConfigMapName" . }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

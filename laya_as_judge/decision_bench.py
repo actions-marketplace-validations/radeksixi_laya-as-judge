@@ -308,7 +308,7 @@ def build_decision_bench_command(
     profile: str = "rtx-16gb-glide",
     model: str = "laya-as-judge/rtx-16gb-glide",
     model_repo: str = "radeksixi/laya-as-judge",
-    model_revision: str = "v1.1.0",
+    model_revision: str = "v1.3.0",
     task_spec: Optional[str] = None,
     concurrency: int = 8,
     max_candidates: int = 26,
@@ -361,7 +361,7 @@ def run_decision_bench_subprocess(
     profile: str = "rtx-16gb-glide",
     model: str = "laya-as-judge/rtx-16gb-glide",
     model_repo: str = "radeksixi/laya-as-judge",
-    model_revision: str = "v1.1.0",
+    model_revision: str = "v1.3.0",
     task_spec: Optional[str] = None,
     concurrency: int = 8,
     smoke: bool = True,
@@ -385,7 +385,7 @@ def run_decision_bench_subprocess(
 def format_evaluation_request_issue(
     *,
     profile: str = "rtx-16gb-glide",
-    version: str = "v1.1.0",
+    version: str = "v1.3.0",
     model_repo: str = "radeksixi/laya-as-judge",
 ) -> str:
     """Format a ready-to-submit GitHub Issue for `Hanno-Labs/decision-bench` evaluation requests."""

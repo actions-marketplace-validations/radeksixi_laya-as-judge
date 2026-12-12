@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "type": "TemperatureScaler",
+  "global_temperature": 1.32,
+  "bucket_temperatures": {
+    "noul:2": 1.24,
+    "choice:2": 1.28,
+    "choice:3-5": 1.38,
+    "choice:6-10": 1.44,
+    "score:3-5": 1.3
+  },
+  "min_bucket_samples": 25,
+  "l2_prior_strength": 1.5,
+  "name": "workstation-24gb-clef",
+  "profile": "workstation-24gb-clef",
+  "models": [
+    "ggml-org/Kev-4B-GGUF:Q4_K_M",
+    "ggml-org/Clef-27B-GGUF:Q4_K_M"
+  ],
+  "provenance": "prior_transfer_from_27b_q4_and_clef_pilot_v1.3",
+  "source_dataset": "6-benchmark HF pilot transfer reference (OpenJev-27B+ Q4 raw 0.1052 -> cal 0.0584 & Clef-Flash-9B pilot; N=240, seed=42; pending full Phase B Clef-27B DecisionBench split)",
+  "raw_ece": 0.1052,
+  "calibrated_ece": 0.0584,
+  "notes": "Conservative Q4_K_M temperature prior for 24GB Kev-4B + Clef-27B joint-schema deployments derived from 27B Q4 and Clef-Flash pilot curves; update via `laya-judge adapt` on target domain splits."
+}

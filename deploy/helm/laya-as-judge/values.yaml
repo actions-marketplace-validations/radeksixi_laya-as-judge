@@ -1,0 +1,153 @@
+# Default values for laya-as-judge Helm chart (v1.3.0).
+# Override per environment (air-gapped on-prem, GPU workstation, or emulator CI).
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/radeksixi/laya-as-judge
+  pullPolicy: IfNotPresent
+  # Defaults to Chart.appVersion when empty
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Core laya-judge serve configuration
+laya:
+  # Hardware profile: emulator | edge-6gb | rtx-16gb | rtx-16gb-glide | workstation-24gb | workstation-24gb-clef | vllm-systemone
+  profile: "emulator"
+  host: "0.0.0.0"
+  port: 8000
+  grpcPort: 50051
+  grpcEnabled: false
+  tier1Backend: ""
+  tier1Model: ""
+  tier1Url: ""
+  tier2Url: ""
+  tier2Model: ""
+  device: ""
+  auditPolicy: "on_high_stakes"
+  crossVerify: false
+  ingressGuard: false
+  maxConcurrency: 16
+  fallbackToEmulator: true
+  # Optional built-in calibrator profile name (e.g. rtx-16gb-glide, laya-421m)
+  calibrator: ""
+
+# Monotonic server-enforced governance policy floors for /v1/judged-decision and /a2a/v1
+enforcePolicyFloors:
+  enabled: true
+  minAuditPolicy: ""
+  floorMinTop1Prob: null
+  floorMinMargin: null
+  lockedHighStakesActions: []
+  requireCrossVerify: false
+
+# Bearer API key authentication (maps Secret key to LAYA_API_KEYS env var)
+apiKeys:
+  secretRef:
+    name: ""
+    key: "api-keys"
+
+# Tamper-evident hash-chained / HMAC-signed AuditLogSink
+auditLog:
+  enabled: false
+  mountPath: "/var/log/laya"
+  filename: "audit.jsonl"
+  hmacSecretRef:
+    name: ""
+    key: "hmac-key"
+  persistence:
+    enabled: false
+    existingClaim: ""
+
+# Hot-reloadable sixi-scanner deterministic security rules pack
+rulesConfigMap:
+  enabled: false
+  # Reference an externally managed ConfigMap, or leave empty and set `content` below
+  existingConfigMap: ""
+  mountPath: "/etc/laya/rules"
+  filename: "sixi-rules.json"
+  content: ""
+
+service:
+  type: ClusterIP
+  port: 8000
+  grpcPort: 50051
+  annotations: {}
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+# Optional NVIDIA GPU allocation (for in-pod TorchBackend / local weights)
+gpu:
+  enabled: false
+  resourceName: "nvidia.com/gpu"
+  count: 1
+  runtimeClassName: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+probes:
+  liveness:
+    path: /health
+    initialDelaySeconds: 15
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    path: /health
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  startup:
+    path: /health
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 24
+
+hpa:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+serviceMonitor:
+  enabled: false
+  namespace: ""
+  interval: "30s"
+  scrapeTimeout: "10s"
+  path: "/metrics"
+  labels: {}
+  relabelings: []
+  metricRelabelings: []
+
+extraEnv: []
+nodeSelector: {}
+tolerations: []
+affinity: {}

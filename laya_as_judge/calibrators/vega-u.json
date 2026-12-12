@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "type": "TemperatureScaler",
+  "global_temperature": 2.418745,
+  "bucket_temperatures": {
+    "noul:2": 3.091953,
+    "choice:3-5": 1.698668
+  },
+  "min_bucket_samples": 25,
+  "l2_prior_strength": 1.5,
+  "name": "vega-u",
+  "profile": "standalone-vega",
+  "models": [
+    "nandakishorm/vega-U"
+  ],
+  "provenance": "empirical_thor_v13_disjoint_cal_n505",
+  "source_dataset": "Phase B real-GPU NVIDIA Thor 5-benchmark disjoint cal fold (JevBench, Amazon ESCI, When2Call, PubMedQA, Global-MMLU-Lite; N_cal=505, N_eval=1,004, seed=42, zero shortcuts)",
+  "raw_ece": 0.0977,
+  "calibrated_ece": 0.0647,
+  "notes": "Empirically fitted on NVIDIA Thor CUDA (Vega-U 0.8B standalone, disjoint N_cal=505, held-out N_eval=1,004), reducing pooled Top-1 ECE by 33.8% (0.0977 -> 0.0647) with 0.0% change to Top-1 accuracy."
+}
