@@ -1,0 +1,99 @@
+# Kong AI Gateway 2.2 Declarative Configuration (`db_export` / decK `_format_version: "3.0"`)
+#
+# Points Kong AI Gateway 2.2's native `formats: [{type: typesafe}]` AI Proxy plugin directly
+# at an air-gapped, $0-cloud local `laya-judge serve` control plane (`/v1/systemone`), plus
+# companion routes for calibrated LLM routing (`/v1/route/model`), hybrid Judged-Decision
+# governance (`/v1/judged-decision`), and the Streamable HTTP MCP proxy (`/mcp`).
+#
+# Usage:
+#   deck gateway sync deploy/kong/kong-typesafe-laya.yaml
+#   # or mount into Kong DB-less mode via KONG_DECLARATIVE_CONFIG
+
+_format_version: "3.0"
+_transform: true
+
+services:
+  # 1. Native Kong AI Gateway 2.2 `typesafe` Decision API -> Laya `/v1/systemone`
+  - name: laya-systemone
+    url: http://laya-server:8000
+    connect_timeout: 5000
+    read_timeout: 15000
+    write_timeout: 15000
+    routes:
+      - name: laya-decisions
+        paths:
+          - /v1/systemone
+          - /v1/decisions
+        strip_path: false
+        methods:
+          - POST
+    plugins:
+      - name: ai-proxy
+        config:
+          route_type: llm/v1/decisions
+          formats:
+            - type: typesafe
+          model:
+            provider: typesafe
+            name: laya-as-judge
+            options:
+              upstream_url: http://laya-server:8000/v1/systemone
+              upstream_headers:
+                Content-Type: application/json
+                # Optional: enable long-context passthrough when backed by SystemOne >= v0.6
+                # TypeSafe-Danger-Zone-Long-Context: "true"
+          auth:
+            allow_override: false
+          logging:
+            log_payloads: false
+            log_statistics: true
+
+  # 2. Laya Hybrid Control Plane (Judged Decision, Calibrated Model/Tool Routing & JSON Bridges)
+  - name: laya-control-plane
+    url: http://laya-server:8000
+    connect_timeout: 5000
+    read_timeout: 30000
+    write_timeout: 30000
+    routes:
+      - name: laya-judged-decision
+        paths:
+          - /v1/judged-decision
+        strip_path: false
+        methods:
+          - POST
+      - name: laya-routing-apis
+        paths:
+          - /v1/route/model
+          - /v1/route/tools
+          - /v1/route/agent
+          - /v1/feedback
+        strip_path: false
+        methods:
+          - POST
+      - name: laya-mcp-streamable-http
+        paths:
+          - /mcp
+        strip_path: false
+        methods:
+          - POST
+          - DELETE
+      - name: laya-gateway-json-bridges
+        paths:
+          - /envoy/ext_proc
+          - /envoy/ext_authz
+          - /extmcp/inspect
+        strip_path: false
+        methods:
+          - POST
+    plugins:
+      - name: correlation-id
+        config:
+          header_name: X-Laya-Request-Id
+          generator: uuid#counter
+          echo_downstream: true
+      - name: prometheus
+        config:
+          per_consumer: false
+          status_code_metrics: true
+          latency_metrics: true
+          bandwidth_metrics: true
