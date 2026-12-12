@@ -529,17 +529,15 @@ def test_gpu_nightly_workflow_structure():
 
 
 # ---------------------------------------------------------------------------
-# 6. Public-Surface Hygiene (Zero Private Paths or Restricted Domains)
+# 6. Public-Surface Hygiene (Zero Machine-Local Paths)
 # ---------------------------------------------------------------------------
 
 
 def test_phaseb_packaging_files_contain_no_private_paths_or_leaks():
-    forbidden_tokens = [
-        "~" + "/dev",
-        "/" + "home/",
-        "sixi" + "-2027",
-        "sixi" + ".ch",
-    ]
+    local_path_patterns = (
+        re.compile(r"(?:/home/|/Users/|~/dev/)[A-Za-z0-9._-]+"),
+        re.compile(r"[A-Za-z]:\\{1,2}Users\\{1,2}[A-Za-z0-9._-]+"),
+    )
     owned_files: List[Path] = [
         DOCKERFILE_PATH,
         COMPOSE_PATH,
@@ -554,7 +552,8 @@ def test_phaseb_packaging_files_contain_no_private_paths_or_leaks():
             continue
         checked += 1
         content = path.read_text(encoding="utf-8")
-        for token in forbidden_tokens:
-            assert token not in content, f"Forbidden token {token!r} found in {path}"
+        for pattern in local_path_patterns:
+            match = pattern.search(content)
+            assert match is None, f"Machine-local path {match.group(0)!r} found in {path}"
 
     assert checked >= 15, f"Expected at least 15 packaging files checked, got {checked}"

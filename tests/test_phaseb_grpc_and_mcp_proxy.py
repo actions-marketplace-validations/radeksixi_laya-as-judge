@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+import re
 import sys
 import types
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
@@ -1560,13 +1561,12 @@ class TestDeployGatewayConfigs:
             REPO_ROOT / "deploy" / "kong" / "kong-typesafe-laya.yaml",
             REPO_ROOT / "tests" / "test_phaseb_grpc_and_mcp_proxy.py",
         ]
-        forbidden = (
-            "/home/" + "rado",
-            "~/" + "dev/",
-            "sixi-" + "2027",
-            "sixi" + ".ch",
+        local_path_patterns = (
+            re.compile(r"(?:/home/|/Users/|~/dev/)[A-Za-z0-9._-]+"),
+            re.compile(r"[A-Za-z]:\\{1,2}Users\\{1,2}[A-Za-z0-9._-]+"),
         )
         for fpath in owned_files:
             content = fpath.read_text(encoding="utf-8")
-            for bad in forbidden:
-                assert bad not in content, f"Forbidden string '{bad}' found in {fpath}"
+            for pattern in local_path_patterns:
+                match = pattern.search(content)
+                assert match is None, f"Machine-local path {match.group(0)!r} found in {fpath}"

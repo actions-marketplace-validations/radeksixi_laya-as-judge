@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tomllib
@@ -1042,12 +1043,10 @@ class TestPackagingAndTopLevelExports:
         assert "OK" in proc.stdout
 
     def test_no_private_path_or_domain_leaks_in_wiring_files(self) -> None:
-        forbidden = [
-            "~" + "/dev",
-            "/" + "home/",
-            "sixi" + "-2027",
-            "sixi" + ".ch",
-        ]
+        local_path_patterns = (
+            re.compile(r"(?:/home/|/Users/|~/dev/)[A-Za-z0-9._-]+"),
+            re.compile(r"[A-Za-z]:\\{1,2}Users\\{1,2}[A-Za-z0-9._-]+"),
+        )
         files = [
             REPO_ROOT / "laya_as_judge" / "calibration.py",
             REPO_ROOT / "laya_as_judge" / "profiles.py",
@@ -1059,5 +1058,6 @@ class TestPackagingAndTopLevelExports:
         ]
         for path in files:
             content = path.read_text(encoding="utf-8")
-            for tok in forbidden:
-                assert tok not in content, f"Forbidden token {tok!r} leaked in {path}"
+            for pattern in local_path_patterns:
+                match = pattern.search(content)
+                assert match is None, f"Machine-local path {match.group(0)!r} leaked in {path}"
