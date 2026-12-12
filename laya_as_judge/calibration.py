@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass
 from numbers import Integral
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union, overload
 
 import numpy as np
 
@@ -313,6 +313,62 @@ class TemperatureScaler:
     def temperature_for(self, decision_type: Union[str, DecisionType], num_options: int) -> float:
         bkey = bucket_key_for_question(decision_type, num_options)
         return self.bucket_temperatures.get(bkey, self.global_temperature)
+
+    @overload
+    def calibrate_probs(
+        self,
+        probs: Mapping[str, float],
+        n_options: Optional[int] = None,
+        *,
+        decision_type: Optional[Union[str, DecisionType]] = None,
+        tier_tag: Optional[str] = None,
+    ) -> Dict[str, float]: ...
+
+    @overload
+    def calibrate_probs(
+        self,
+        probs: Union[Sequence[float], np.ndarray],
+        n_options: Optional[int] = None,
+        *,
+        decision_type: Optional[Union[str, DecisionType]] = None,
+        tier_tag: Optional[str] = None,
+    ) -> np.ndarray: ...
+
+    def calibrate_probs(
+        self,
+        probs: Union[Mapping[str, float], Sequence[float], np.ndarray],
+        n_options: Optional[int] = None,
+        *,
+        decision_type: Optional[Union[str, DecisionType]] = None,
+        tier_tag: Optional[str] = None,
+    ) -> Union[Dict[str, float], np.ndarray]:
+        """Apply post-hoc temperature scaling to a label->prob mapping or simplex vector.
+
+        Delegates to :func:`rescale_probabilities` with :meth:`temperature_for`, providing
+        the same convenient ``calibrate_probs(...)`` ergonomics as :class:`MetaCalibrator`.
+        Accepts either ``Dict[str, float]`` (returning ``Dict[str, float]``) or a 1D
+        sequence / NumPy array (returning ``np.ndarray``).
+        """
+        del tier_tag  # Accepted for API parity with MetaCalibrator.calibrate_probs
+        if isinstance(probs, Mapping):
+            if not probs:
+                return {}
+            labels = list(probs.keys())
+            raw_arr = np.array([float(probs[k]) for k in labels], dtype=np.float64)
+            eff_n = int(n_options) if (n_options is not None and int(n_options) > 0) else len(labels)
+            if decision_type is None and eff_n == 2 and {str(k).lower() for k in labels} == {"true", "false"}:
+                eff_dtype: Union[str, DecisionType] = DecisionType.NOUL
+            else:
+                eff_dtype = decision_type if decision_type is not None else DecisionType.CHOICE
+            temp = self.temperature_for(eff_dtype, eff_n)
+            scaled = rescale_probabilities(raw_arr, temp)
+            return {k: float(v) for k, v in zip(labels, scaled)}
+
+        raw_arr = np.asarray(probs, dtype=np.float64)
+        eff_n = int(n_options) if (n_options is not None and int(n_options) > 0) else int(len(raw_arr))
+        eff_dtype = decision_type if decision_type is not None else DecisionType.CHOICE
+        temp = self.temperature_for(eff_dtype, eff_n)
+        return rescale_probabilities(raw_arr, temp)
 
     def calibrate_judgement(self, j: JudgementResult) -> JudgementResult:
         """Return a temperature-calibrated copy of a JudgementResult."""

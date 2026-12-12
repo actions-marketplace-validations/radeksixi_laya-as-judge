@@ -29,6 +29,12 @@ from .calibration import (
     spearman_rank_correlation,
     top1_ece,
 )
+from .calibrators import (
+    get_builtin_calibrator_metadata,
+    get_builtin_calibrator_path,
+    list_builtin_calibrators,
+    load_builtin_calibrator,
+)
 from .cascade import CascadedJudge, has_unsupported_modality
 from .decision_bench import (
     build_decision_bench_command,
@@ -67,6 +73,15 @@ from .eval_suite import (
     DecisionBenchmarkSuite,
     SuiteEvaluationSummary,
     load_benchmark_cases,
+)
+from .grpc_sidecar import (
+    AgentgatewayExtMCPHandler,
+    EnvoyExtAuthzHandler,
+    EnvoyExtProcHandler,
+    ExtProcStreamState,
+    GrpcUnavailableError,
+    LayaGrpcSidecarServer,
+    grpc_available,
 )
 from .integrations import (
     DEFAULT_ESCALATE_LABELS,
@@ -136,6 +151,13 @@ from .judges.base import (
 from .judges.faithfulness import (
     select_relevant_context_window,
     split_claims_with_offsets,
+)
+from .mcp_http_proxy import (
+    McpProxySession,
+    StreamableHttpMcpProxy,
+    UpstreamMcpServer,
+    create_mcp_http_asgi_app,
+    register_mcp_proxy_routes,
 )
 from .mcp_server import LayaMCPServer, mcp_tool_definitions
 from .model_router import (
@@ -282,9 +304,27 @@ __all__ = [
     "evaluate_bifrost_hook",
     "build_kong_typesafe_config",
     "verify_kong_typesafe_payload",
-    # MCP Stdio Server
+    # MCP Stdio Server & Streamable HTTP MCP Proxy
     "LayaMCPServer",
     "mcp_tool_definitions",
+    "UpstreamMcpServer",
+    "McpProxySession",
+    "StreamableHttpMcpProxy",
+    "create_mcp_http_asgi_app",
+    "register_mcp_proxy_routes",
+    # Envoy ext_proc / ext_authz & Agentgateway ExtMCP Sidecar
+    "EnvoyExtProcHandler",
+    "EnvoyExtAuthzHandler",
+    "AgentgatewayExtMCPHandler",
+    "LayaGrpcSidecarServer",
+    "ExtProcStreamState",
+    "GrpcUnavailableError",
+    "grpc_available",
+    # Shipped Built-In Calibrator Bundles
+    "list_builtin_calibrators",
+    "get_builtin_calibrator_path",
+    "get_builtin_calibrator_metadata",
+    "load_builtin_calibrator",
     # External Benchmark Harnesses (DecisionBench & RAIL Guard)
     "build_decisionbench_request",
     "parse_decisionbench_answer",

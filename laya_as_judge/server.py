@@ -24,6 +24,11 @@ Endpoints (Apache-2.0 Open Source):
       * `POST /v1/feedback`         Online bandit & budget pacer feedback ingestion
       * `POST /v1/route/tools`      3-stage Retrieve-then-Decide MCP tool selector (eager / defer_loading / SEP-1821)
       * `POST /v1/route/agent`      A2A Agent Card intent router (+ `POST /v1/route/agent/register`)
+  - Mode 5 (Envoy / Agentgateway Bridges & Streamable HTTP MCP Proxy):
+      * `POST /envoy/ext_proc`      Envoy External Processing v3 JSON/HTTP bridge
+      * `POST /envoy/ext_authz`     Envoy External Authorization v3 JSON/HTTP bridge
+      * `POST /extmcp/inspect`      Solo.io Agentgateway ExtMCP inspector bridge
+      * `POST /mcp`, `DELETE /mcp`  Optional federated Streamable HTTP MCP Gateway Proxy
   - Operational, A2A & Observability:
       * `GET /health`, `GET /v1/models`, `GET /v1/profiles`, `GET /metrics` (Prometheus histograms + errors)
       * `GET /.well-known/agent-card.json`, `GET /.well-known/agent.json`, `POST /a2a/v1`
@@ -67,8 +72,14 @@ from .engine.http_systemone_backend import (
     _pack_canonical_answer,
     normalize_decision_questions,
 )
+from .grpc_sidecar import (
+    AgentgatewayExtMCPHandler,
+    EnvoyExtAuthzHandler,
+    EnvoyExtProcHandler,
+    LayaGrpcSidecarServer,
+)
 from .integrations.gateway_adapters import evaluate_portkey_guardrail
-from .integrations.sixi_scanner import load_sixi_scanner_rules
+from .integrations.sixi_scanner import McpSchemaPinGuard, load_sixi_scanner_rules
 from .judged_decision import (
     DEFAULT_SECURITY_POLICY_RULES,
     ActionGate,
@@ -87,9 +98,14 @@ from .judges import (
     RedTeamVerdictJudge,
     SafetyGuardJudge,
 )
+from .mcp_http_proxy import (
+    StreamableHttpMcpProxy,
+    UpstreamMcpServer,
+    register_mcp_proxy_routes,
+)
 from .model_router import ModelRegistry, ModelRouter, ModelSpec
 from .omega import OmegaDecisionEngine
-from .profiles import HARDWARE_PROFILES, build_local_profile_engines
+from .profiles import HARDWARE_PROFILES, build_local_profile_engines, resolve_profile_calibrator
 from .tool_router import A2AAgentRouter, ToolRouter
 
 PRESET_JUDGES = {
@@ -791,6 +807,31 @@ except ImportError:  # pragma: no cover - optional server dependency
     AdaptRequest = Any  # type: ignore[misc,assignment]
 
 
+def _coerce_upstream_mcp_server(entry: Any) -> UpstreamMcpServer:
+    """Coerce an `UpstreamMcpServer`, mapping dict, or `'name=url'` string into `UpstreamMcpServer`."""
+    if isinstance(entry, UpstreamMcpServer):
+        return entry
+    if isinstance(entry, Mapping):
+        return UpstreamMcpServer(**dict(entry))
+    if isinstance(entry, str):
+        raw = entry.strip()
+        if "=" not in raw:
+            raise ValueError(
+                f"Invalid MCP upstream specification {entry!r}; expected 'name=url' (e.g. 'billing=http://127.0.0.1:9001/mcp')."
+            )
+        name, url = raw.split("=", 1)
+        name = name.strip()
+        url = url.strip()
+        if not name or not url:
+            raise ValueError(
+                f"Invalid MCP upstream specification {entry!r}; both name and url must be non-empty."
+            )
+        return UpstreamMcpServer(name=name, url=url)
+    raise TypeError(
+        f"Unsupported MCP upstream entry of type {type(entry).__name__}; expected UpstreamMcpServer, dict, or 'name=url' string."
+    )
+
+
 def create_app(
     *,
     profile: str = "emulator",
@@ -813,6 +854,7 @@ def create_app(
     rules_file: Optional[str] = None,
     auto_reload_rules: bool = True,
     calibrator: Optional[Any] = None,
+    use_builtin_calibrator: bool = False,
     # P0 Security Hardening
     enforce_policy_floors: bool = True,
     min_audit_policy: Optional[str] = None,
@@ -835,10 +877,16 @@ def create_app(
     max_tools: int = 1000,
     max_large_choice_options: int = 10000,
     max_state_chars: int = 500_000,
-    # Optional Pre-configured Routers
+    # Optional Pre-configured Routers, Schema Pin Guard & MCP HTTP Proxy
     model_router: Optional[ModelRouter] = None,
     tool_router: Optional[ToolRouter] = None,
     agent_router: Optional[A2AAgentRouter] = None,
+    schema_pin_guard: Optional[McpSchemaPinGuard] = None,
+    mcp_upstreams: Optional[Sequence[Any]] = None,
+    mcp_proxy: Optional[StreamableHttpMcpProxy] = None,
+    mcp_proxy_path: str = "/mcp",
+    mcp_top_k_tools: int = 8,
+    mcp_tool_route_mode: str = "eager",
 ) -> Any:
     """Create a FastAPI application serving Decision, Judge, Governance, Routing & Ecosystem APIs."""
     try:
@@ -853,6 +901,12 @@ def create_app(
 
     from . import __version__
 
+    effective_calibrator = resolve_profile_calibrator(
+        profile,
+        calibrator=calibrator,
+        use_builtin_calibrator=use_builtin_calibrator,
+    )
+
     if decider_engine is None:
         built_decider, built_judge, built_guard, hw_profile = build_local_profile_engines(
             profile_name=profile,
@@ -863,7 +917,8 @@ def create_app(
             tier2_model=tier2_model,
             device=device,
             fallback_to_emulator=fallback_to_emulator,
-            calibrator=calibrator,
+            calibrator=effective_calibrator,
+            use_builtin_calibrator=use_builtin_calibrator,
         )
         decider_engine = built_decider
         judge_engine = judge_engine or built_judge
@@ -914,7 +969,7 @@ def create_app(
         run_ingress_guard=run_ingress_guard,
         policy_rules=base_custom_rules,
         enable_default_security_rules=enable_default_security_rules,
-        calibrator=calibrator,
+        calibrator=effective_calibrator,
         audit_sink=resolved_audit_sink,
     )
 
@@ -974,8 +1029,37 @@ def create_app(
     active_model_router = model_router or ModelRouter(engine=decider_engine)
     active_tool_router = tool_router or ToolRouter(engine=decider_engine)
     active_agent_router = agent_router or A2AAgentRouter(engine=decider_engine)
+    active_schema_pin_guard = schema_pin_guard if schema_pin_guard is not None else McpSchemaPinGuard(pin_on_first_seen=True)
     tree_engine = HierarchicalDecisionEngine(engine=decider_engine)
     metrics = MetricsCollector()
+
+    grpc_sidecar = LayaGrpcSidecarServer(
+        ext_proc=EnvoyExtProcHandler(
+            model_router=active_model_router,
+            guard_engine=judged_engine,
+        ),
+        ext_authz=EnvoyExtAuthzHandler(
+            guard_engine=judged_engine,
+        ),
+        ext_mcp=AgentgatewayExtMCPHandler(
+            tool_router=active_tool_router,
+            guard_engine=judged_engine,
+            schema_pin_guard=active_schema_pin_guard,
+        ),
+    )
+
+    eff_mcp_proxy_path = "/" + str(mcp_proxy_path).strip("/") if str(mcp_proxy_path).strip("/") else "/mcp"
+    active_mcp_proxy: Optional[StreamableHttpMcpProxy] = mcp_proxy
+    if active_mcp_proxy is None and mcp_upstreams is not None:
+        coerced_upstreams = [_coerce_upstream_mcp_server(u) for u in mcp_upstreams]
+        active_mcp_proxy = StreamableHttpMcpProxy(
+            upstreams=coerced_upstreams,
+            tool_router=active_tool_router,
+            guard_engine=judged_engine,
+            schema_pin_guard=active_schema_pin_guard,
+            top_k_tools=mcp_top_k_tools,
+            tool_route_mode=mcp_tool_route_mode,
+        )
 
     preset_judge_instances: Dict[str, BaseJudge] = {
         name: cls(engine=judge_engine) for name, cls in PRESET_JUDGES.items()
@@ -1025,6 +1109,14 @@ def create_app(
                 path.startswith("/v1/")
                 or path.startswith("/v1beta/")
                 or path.startswith("/a2a/")
+                or path.startswith("/envoy/")
+                or path.startswith("/extmcp/")
+                or path == "/mcp"
+                or path.startswith("/mcp/")
+                or (
+                    eff_mcp_proxy_path != "/mcp"
+                    and (path == eff_mcp_proxy_path or path.startswith(f"{eff_mcp_proxy_path}/"))
+                )
                 or (protect_discovery and path in ("/health", "/metrics", "/.well-known/agent-card.json", "/.well-known/agent.json"))
             )
             if requires_auth:
@@ -1250,6 +1342,8 @@ def create_app(
             "judge_presets": sorted(PRESET_JUDGES.keys()),
             "sixi_rules_loaded": int(rules_state["loaded_count"]),
             "auth_enabled": bool(configured_api_keys),
+            "calibrator_loaded": effective_calibrator is not None,
+            "mcp_proxy_enabled": active_mcp_proxy is not None,
             "enforce_policy_floors": bool(enforce_policy_floors),
             "audit_sink_enabled": resolved_audit_sink is not None,
             "max_concurrency": eff_max_concurrency,
@@ -1266,6 +1360,10 @@ def create_app(
                 "route_agent",
                 "portkey_guardrail",
                 "prometheus_metrics",
+                "envoy_ext_proc",
+                "envoy_ext_authz",
+                "agentgateway_extmcp",
+                *(["mcp_http_proxy"] if active_mcp_proxy is not None else []),
             ],
             "models": {
                 "decider": decider_engine.model_id,
@@ -2206,16 +2304,25 @@ def create_app(
         metrics.record_request("/v1/route/agent", (time.perf_counter() - t0) * 1000.0)
         return res.to_dict()
 
+    # --- Mode 5: Envoy / Agentgateway HTTP Bridges & Optional Streamable HTTP MCP Proxy ---
+    grpc_sidecar.mount_fastapi_routes(app)
+    if active_mcp_proxy is not None:
+        register_mcp_proxy_routes(app, active_mcp_proxy, path=eff_mcp_proxy_path)
+
     # Attach engines, routers & helpers on app.state for clean composition by commercial extensions
     app.state.decider_engine = decider_engine
     app.state.judge_engine = judge_engine
     app.state.guard_engine = guard_engine
     app.state.judged_engine = judged_engine
+    app.state.calibrator = effective_calibrator
     app.state.ranker_engine = ranker_engine
     app.state.moderation_adapter = moderation_adapter
     app.state.model_router = active_model_router
     app.state.tool_router = active_tool_router
     app.state.agent_router = active_agent_router
+    app.state.schema_pin_guard = active_schema_pin_guard
+    app.state.grpc_sidecar = grpc_sidecar
+    app.state.mcp_proxy = active_mcp_proxy
     app.state.tree_engine = tree_engine
     app.state.audit_sink = resolved_audit_sink
     app.state.preset_judges = preset_judge_instances

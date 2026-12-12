@@ -88,8 +88,11 @@ server = [
     "pydantic>=2.0.0",
     "httpx>=0.27.0",
 ]
+grpc = [
+    "grpcio>=1.62.0",
+]
 all = [
-    "laya-as-judge[mlx,torch,laya,http,benchmarks,omega,server]",
+    "laya-as-judge[mlx,torch,laya,http,benchmarks,omega,server,grpc]",
 ]
 dev = [
     "pytest>=7.0.0",
@@ -116,7 +119,8 @@ where = ["."]
 include = ["laya_as_judge*"]
 
 [tool.setuptools.package-data]
-laya_as_judge = ["py.typed"]
+laya_as_judge = ["py.typed", "calibrators/*.json"]
+"laya_as_judge.calibrators" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

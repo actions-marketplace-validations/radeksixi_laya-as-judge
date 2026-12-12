@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 import logging
 from typing import Any, Dict, Optional, Tuple
 
+from .calibrators import list_builtin_calibrators, load_builtin_calibrator
 from .engine.base import BaseDecisionEngine
 from .engine.emulator_backend import EmulatorBackend
 from .engine.factory import get_engine
@@ -278,6 +279,56 @@ def get_hardware_profile(name: str) -> HardwareProfile:
     return HARDWARE_PROFILES[key]
 
 
+def resolve_profile_calibrator(
+    profile_name: str,
+    *,
+    calibrator: Optional[Any] = None,
+    use_builtin_calibrator: bool = False,
+) -> Optional[Any]:
+    """Resolve an explicit calibrator or auto-load a shipped built-in TemperatureScaler.
+
+    Supports:
+      - ``calibrator="builtin"`` (or ``use_builtin_calibrator=True`` when ``calibrator is None``):
+        loads ``load_builtin_calibrator(profile_name)`` if a bundle ships for that profile,
+        otherwise returns ``None`` cleanly.
+      - ``calibrator="<builtin_name>"``: loads the named shipped built-in calibrator directly
+        (e.g. ``"rtx-16gb"``, ``"laya-421m"``, ``"vega-u"``).
+      - Any explicit calibrator instance (``TemperatureScaler``, ``MetaCalibrator``, etc.):
+        returned unchanged (takes precedence over ``use_builtin_calibrator``).
+    """
+    if isinstance(calibrator, str):
+        key = calibrator.strip().lower()
+        if not key:
+            return None
+        if key in ("builtin", "auto"):
+            available = set(list_builtin_calibrators())
+            norm_profile = profile_name.strip().lower()
+            if norm_profile in available:
+                return load_builtin_calibrator(norm_profile)
+            logger.info(
+                "No built-in calibrator shipped for profile '%s' (available: %s); proceeding uncalibrated.",
+                profile_name,
+                ", ".join(sorted(available)),
+            )
+            return None
+        return load_builtin_calibrator(calibrator)
+
+    if calibrator is not None:
+        return calibrator
+
+    if use_builtin_calibrator:
+        available = set(list_builtin_calibrators())
+        norm_profile = profile_name.strip().lower()
+        if norm_profile in available:
+            return load_builtin_calibrator(norm_profile)
+        logger.info(
+            "No built-in calibrator shipped for profile '%s' (available: %s); proceeding uncalibrated.",
+            profile_name,
+            ", ".join(sorted(available)),
+        )
+    return None
+
+
 def build_local_profile_engines(
     profile_name: str = "emulator",
     *,
@@ -290,6 +341,7 @@ def build_local_profile_engines(
     device: Optional[str] = None,
     fallback_to_emulator: bool = True,
     calibrator: Optional[Any] = None,
+    use_builtin_calibrator: bool = False,
     tier1_transport_fn: Optional[Any] = None,
     tier2_transport_fn: Optional[Any] = None,
     cache_prompt: Optional[bool] = None,
@@ -304,8 +356,16 @@ def build_local_profile_engines(
         distinct local/emulator engine).
       - `guard_engine`: Lightweight fast ingress safety engine (`Laya` / `EmulatorBackend`).
         Raises if unavailable when `fallback_to_emulator=False`.
+      - `calibrator` / `use_builtin_calibrator`: Pass `use_builtin_calibrator=True` or
+        `calibrator="builtin"` to auto-load the shipped :class:`TemperatureScaler` for
+        `profile_name` when available (default `calibrator=None` preserves uncalibrated behavior).
     """
     profile = get_hardware_profile(profile_name)
+    resolved_calibrator = resolve_profile_calibrator(
+        profile.name,
+        calibrator=calibrator,
+        use_builtin_calibrator=use_builtin_calibrator,
+    )
     eff_cache_prompt = profile.cache_prompt if cache_prompt is None else bool(cache_prompt)
 
     if profile.name == "emulator" and not tier1_url and not tier2_url:
@@ -348,7 +408,7 @@ def build_local_profile_engines(
             model_id=t1_mid,
             endpoint=tier2_endpoint,
             text_only=True,
-            calibrator=calibrator,
+            calibrator=resolved_calibrator,
             calibrator_tier_tag=f"{profile.name}_tier1",
             cache_prompt=eff_cache_prompt,
             transport_fn=tier1_transport_fn,
@@ -361,8 +421,8 @@ def build_local_profile_engines(
                 ek["device"] = device
             if t1_kind in ("systemone", "http", "decisions"):
                 ek["cache_prompt"] = eff_cache_prompt
-                if calibrator is not None:
-                    ek["calibrator"] = calibrator
+                if resolved_calibrator is not None:
+                    ek["calibrator"] = resolved_calibrator
                     ek["calibrator_tier_tag"] = f"{profile.name}_tier1"
                     t1_uses_http_calibrator = True
                 if tier1_transport_fn is not None:
@@ -377,6 +437,7 @@ def build_local_profile_engines(
                 t1_kind,
                 exc,
             )
+            t1_uses_http_calibrator = False
             t1_engine = EmulatorBackend(model_id=f"{profile.name}-tier1-emulator")
 
     # 2. Build Tier-2 local HTTP engine (honoring profile.tier2_default_url unless explicitly disabled with "")
@@ -391,7 +452,7 @@ def build_local_profile_engines(
             text_only=True,
             symmetry_permutations=profile.symmetry_permutations,
             adaptive_symmetry_threshold=profile.adaptive_symmetry_threshold,
-            calibrator=calibrator,
+            calibrator=resolved_calibrator,
             calibrator_tier_tag=f"{profile.name}_tier2",
             cache_prompt=eff_cache_prompt,
             transport_fn=tier2_transport_fn,
@@ -427,7 +488,9 @@ def build_local_profile_engines(
             escalation_threshold=profile.escalation_threshold,
             max_escalation_fraction=profile.max_escalation_fraction,
             joint_schema_tier2=profile.joint_schema_tier2,
-            local_calibrator=(calibrator if (calibrator is not None and not t1_uses_http_calibrator) else None),
+            local_calibrator=(
+                resolved_calibrator if (resolved_calibrator is not None and not t1_uses_http_calibrator) else None
+            ),
         )
         judge_engine: BaseDecisionEngine = t2_engine
     else:
