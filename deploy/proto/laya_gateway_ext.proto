@@ -1,0 +1,146 @@
+// Laya-as-a-Judge Gateway Extension Protocol (Proto3)
+//
+// Defines the Solo.io `agentgateway` ExtMCP inspection gRPC service and shared
+// governance/routing telemetry messages served alongside standard Envoy v3:
+//   - envoy.service.ext_proc.v3.ExternalProcessor  (Process bidi stream)
+//   - envoy.service.auth.v3.Authorization          (Check unary RPC)
+//   - laya.gateway.ext.v1.AgentgatewayExtMCP       (Inspect / InspectStream)
+//
+// Default sidecar gRPC bind address: 0.0.0.0:50051
+
+syntax = "proto3";
+
+package laya.gateway.ext.v1;
+
+option go_package = "github.com/laya-as-judge/gateway/ext/v1;gatewayextv1";
+
+// ActionGate severity lattice: BLOCK > ABSTAIN > FALLBACK > COMMIT.
+enum ActionGateVerdict {
+  ACTION_GATE_UNSPECIFIED = 0;
+  ACTION_GATE_COMMIT = 1;
+  ACTION_GATE_FALLBACK = 2;
+  ACTION_GATE_ABSTAIN = 3;
+  ACTION_GATE_BLOCK = 4;
+}
+
+// High-level enforcement action returned to `agentgateway` or custom MCP proxies.
+enum ExtMcpAction {
+  EXT_MCP_ACTION_UNSPECIFIED = 0;
+  EXT_MCP_ACTION_ALLOW = 1;
+  EXT_MCP_ACTION_BLOCK = 2;
+  EXT_MCP_ACTION_ABSTAIN = 3;
+  EXT_MCP_ACTION_MUTATE = 4;
+}
+
+// Compact MCP tool descriptor passed in `mcp.tools.list` or `mcp.tools.call`.
+message McpToolDefinition {
+  string name = 1;
+  string description = 2;
+  // Canonical JSON-encoded MCP `inputSchema` object.
+  string input_schema_json = 3;
+  string server = 4;
+  repeated string tags = 5;
+  repeated string required_scopes = 6;
+  bool high_stakes = 7;
+  bool defer_loading = 8;
+}
+
+// Runtime SHA-256 schema-pin / rug-pull violation reported by `McpSchemaPinGuard`.
+message SchemaDriftFinding {
+  string tool_name = 1;
+  string expected_sha256 = 2;
+  string actual_sha256 = 3;
+  repeated string changed_fields = 4;
+  string diff_json = 5;
+  ActionGateVerdict gate = 6;
+  string reason = 7;
+}
+
+// One structured step recorded in a Laya governance audit trace.
+message AuditTraceEntry {
+  string step = 1;
+  string gate = 2;
+  string reason = 3;
+  string detail_json = 4;
+}
+
+// Payload for `mcp.tools.list` inspection (50-500+ tools -> Top-K + schema pin checks).
+message ToolsListPayload {
+  string query = 1;
+  repeated McpToolDefinition tools = 2;
+  int32 top_k = 3;
+  // "eager" or "deferred" (Anthropic defer_loading / MCP SEP-1821).
+  string mode = 4;
+  repeated string user_scopes = 5;
+  repeated string allowlist = 6;
+  repeated string denylist = 7;
+}
+
+// Payload for `mcp.tools.call` pre-execution ActionGate inspection.
+message ToolCallPayload {
+  string tool_name = 1;
+  string arguments_json = 2;
+  McpToolDefinition tool_definition = 3;
+  string context_json = 4;
+}
+
+// Payload for `mcp.tools.result` post-execution indirect prompt injection inspection.
+message ToolResultPayload {
+  string tool_name = 1;
+  string arguments_json = 2;
+  string result_json = 3;
+}
+
+// Unified ExtMCP inspection request sent by Solo.io `agentgateway`.
+message ExtMcpRequest {
+  string request_id = 1;
+  // Canonical event identifier: "mcp.tools.list", "mcp.tools.call", or "mcp.tools.result".
+  string event_type = 2;
+  map<string, string> headers = 3;
+  oneof payload {
+    ToolsListPayload tools_list = 10;
+    ToolCallPayload tool_call = 11;
+    ToolResultPayload tool_result = 12;
+  }
+}
+
+// Unified ExtMCP inspection decision returned by `AgentgatewayExtMCPHandler`.
+message ExtMcpResponse {
+  string request_id = 1;
+  string event_type = 2;
+  ExtMcpAction action = 3;
+  bool allowed = 4;
+  ActionGateVerdict gate = 5;
+  string reason = 6;
+  double calibrated_risk = 7;
+  string model = 8;
+  // Populated on `mcp.tools.list` when `action == EXT_MCP_ACTION_MUTATE` or `ALLOW`.
+  repeated McpToolDefinition filtered_tools = 9;
+  map<string, double> tool_scores = 10;
+  repeated SchemaDriftFinding schema_drifts = 11;
+  // Optional JSON-encoded SEP-1821 / defer_loading manifest when `mode == "deferred"`.
+  string sep_1821_manifest_json = 12;
+  repeated AuditTraceEntry audit_trace = 13;
+}
+
+// Dynamic metadata emitted by Envoy `ext_proc` / `ext_authz` handlers under `laya`.
+message LayaRoutingMetadata {
+  string request_id = 1;
+  string selected_model = 2;
+  string provider = 3;
+  string reasoning_effort = 4;
+  repeated string fallback_chain = 5;
+  ActionGateVerdict gate = 6;
+  string reason = 7;
+  double calibrated_risk = 8;
+  repeated AuditTraceEntry audit_trace = 9;
+}
+
+// Solo.io `agentgateway` External MCP Governance & Tool Routing Service.
+service AgentgatewayExtMCP {
+  // Unary inspection for a single `mcp.tools.list`, `mcp.tools.call`, or `mcp.tools.result` event.
+  rpc Inspect(ExtMcpRequest) returns (ExtMcpResponse);
+
+  // Bidirectional streaming inspection for persistent high-throughput MCP proxy sessions.
+  rpc InspectStream(stream ExtMcpRequest) returns (stream ExtMcpResponse);
+}
