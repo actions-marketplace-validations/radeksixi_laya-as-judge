@@ -10,13 +10,40 @@
 
 **The Air-Gapped Governed Decision, Judge & Gateway Routing Control Plane** — one Apache-2.0 engine built over a **zero-output-token calibrated `ActionGate` core (`COMMIT / FALLBACK / ABSTAIN / BLOCK`)** for local GPUs, AI gateways, MCP tool firewalls, and regulated enterprise AI agents ([Sixi Assure](https://sixi.ai/en/assure/)).
 
-[Try Live Demo *(CPU Emulator)*](https://huggingface.co/spaces/rbai86/laya-as-judge-demo) · [PyPI (`pip install laya-as-judge`)](https://pypi.org/project/laya-as-judge/) · [Real NVIDIA Thor Benchmarks](benchmarks/results/thor_v13_benchmark_report.md) · [Full Benchmarks & TCO (`docs/benchmarks.md`)](docs/benchmarks.md) · [TypeScript SDK (`@laya-judge/sdk`)](sdks/typescript/README.md)
+[Try Live Demo *(CPU Emulator)*](https://huggingface.co/spaces/rbai86/laya-as-judge-demo) · [PyPI (`pip install laya-as-judge`)](https://pypi.org/project/laya-as-judge/) · [v1.3 Launch Blog](https://radeksixi.github.io/laya-as-judge-1-3-control-plane-decisions-judges-gateways/) · [Real NVIDIA Thor Benchmarks](benchmarks/results/thor_v13_benchmark_report.md) · [Full Benchmarks & TCO (`docs/benchmarks.md`)](docs/benchmarks.md) · [TypeScript SDK (`@laya-judge/sdk`)](sdks/typescript/README.md)
 
-![Laya-as-a-Judge v1.3 — Which Feature Fits Your Use Case?](assets/laya-v13-use-case-infographic.jpg)
+![Laya-as-a-Judge v1.3 — Key Capabilities at a Glance](assets/laya-v13-features-illustrated.jpg)
+
+---
+
+## What `laya-as-judge` Does — At a Glance
+
+- **1. Multi-Protocol Decisions, Trees & Local `adapt()`:** Drop-in `0`-output-token wire parity for OpenAI (`/v1/decisions`), TypeSafe Jev / Kong 2.2 (`/v1/systemone`), and Google Gemini (`/v1beta/decisions`); scales past 255 choices to **1,000+ options** via trees, conditional DAGs, and multi-label beam search (`/v1/decisions/tree`); adapts on-prem to private domain taxonomies in seconds from ~80 local rows via few-shot `TTT` + calibration (`+13.0–21.6 pp` on `vega-u`, `+3.5–5.3 pp` on `kev-4b`).
+- **2. Calibrated 0-Token Judges & Statistical Alignment:** Built-in & custom rubrics (`faithfulness`, `relevance`, `instruction`, `safety`, `pairwise`, `trajectory`, `redteam`) with **bidirectional swap debiasing** (`23.3% → 0.0%` position flip), **0-token claim-span localization** (`91.3%` Doc F1 / `69.7%` Claim F1), optional `explain="on_fail"` Tier-2 escalation, and **Rogan-Gladen + continuous PPI++** pass-rate confidence intervals (`-54.8%` 95% CI width vs. human-only).
+- **3. Calibrated Gateway Routing (LLMs, 500+ MCP Tools & A2A Agents):** Pareto + online **`LinUCBBandit`** + **`PrimalDualBudgetPacer`** LLM selection (`48.0–49.1%` cost savings, `77.0 ms` P50), 3-stage Retrieve-then-Decide **MCP `ToolRouter`** with prompt-cache-safe `defer_loading` / SEP-1821 (`100.0%` R@5 & `99.9%` token savings at 500 tools), plus **A2A Agent Card** intent routing.
+- **4. Fail-Closed AI & MCP Firewall (EU AI Act / CISO Ready):** 4-way **`ActionGate` (`COMMIT / FALLBACK / ABSTAIN / BLOCK`)** pairing decisions with orthogonal audits, Unicode NFKC anti-spoofing (`0.29 ms`), cryptographic **`McpSchemaPinGuard`** (runtime rug-pull drift detection), tamper-evident SHA-256/HMAC `AuditLogSink`, and closed-loop `sixi-scanner` verification (`action.yml` SARIF 2.1.0).
+- **5. Drop-In APIs, Infra Sidecars & Ecosystem Integrations:** Air-gapped drop-ins for OpenAI `/v1/moderations` (13 omni + agent-security categories), Cohere/Jina `/v1/rerank`, and Best-of-N `/v1/rank`; production sidecars for **Envoy `ext_proc`/`ext_authz` v3**, **Agentgateway `ExtMCP`**, federated **Streamable HTTP MCP Proxy**, and **Kong 2.2**; native adapters for **FastMCP, LangGraph, LiteLLM, Portkey, Bifrost, DeepEval, Ragas, Promptfoo, Braintrust, Inspect AI, Langfuse/Phoenix**, plus a zero-dep **TypeScript SDK (`@laya-judge/sdk`)**.
+
+---
+
+## How `laya-as-judge` Compares
+
+| Dimension | **`laya-as-judge` (`v1.3`)** | **Cloud Decision APIs** *(TypeSafe Jev, OpenAI Decisions, Gemini Decision 1, MS Decision 1.1)* | **LLM-as-a-Judge & Eval Frameworks** *(DeepEval, Ragas, Promptfoo + Frontier/8B LLMs)* | **Guardrails & LLM Gateways** *(NeMo Guardrails, Guardrails AI, Llama Guard, RouteLLM, LiteLLM)* |
+|---|---|---|---|---|
+| **Deployment & Sovereignty** | **100% Air-Gapped on-prem / VPC** (`6–24 GB` GPUs, `$0` cloud egress) or hybrid cascade | Cloud API only (data leaves VPC; closed weights) | Primarily cloud LLM calls (or heavy self-hosted generative LLMs) | Self-hostable proxies/libs, often calling external judge/router LLMs |
+| **Output Tokens & Schema** | **`0` output tokens**, **`100%`** typed parity (OpenAI + Jev + Google wire formats) | **`0` output tokens**, `100%` typed schema (single vendor protocol) | `50–400` output tokens/eval; `~97–99%` constrained JSON reliability | Mixed (regex/classifiers or generative LLM calls with token latency) |
+| **`>255` Options & Taxonomies** | **Built-in** (`1,000+` choices via beam/tournament trees, conditional DAGs, multi-label) | Capped (e.g., `≤255` options on Jev) — requires custom orchestration | Context-length & prompt-degradation limited | Not a typed hierarchical decision engine |
+| **Private Domain Adaptation** | **Built-in on-prem `adapt()`** (`TTT` + multipliers + scaler from `~80` rows, `+13–21.6 pp`) | Zero-shot only (no private adapter/weight fitting) | Few-shot prompt examples only (adds input token cost every call) | Static rules or separate fine-tuning pipelines |
+| **Calibration, Spans & CIs** | **Shipped `TemperatureScaler`**, swap-debiased (`0%` flip), **0-token claim spans**, **PPI++ CIs (`-54.8%`)** | Calibrated simplex (`ECE ~0.025`); no swap/claim-span/PPI++ layer | Mostly uncalibrated discrete scores; position bias unless custom-wrapped | Binary allow/block or raw router scores; no PPI++ human-alignment CIs |
+| **LLM + 500-Tool MCP + A2A Routing** | **Unified:** `LinUCB` + Budget Pacer `ModelRouter`, 3-stage 500-tool MCP `ToolRouter` (SEP-1821), A2A | Manual glue per request | Offline/CI eval focus (not a sub-100 ms gateway router) | Separate point tools (e.g., RouteLLM for LLMs; no calibrated 500-tool MCP router) |
+| **Fail-Closed MCP Firewall & Audit** | **4-way `ActionGate`**, NFKC anti-spoofing, **`McpSchemaPinGuard`**, HMAC `AuditLogSink`, Envoy/Kong/MCP proxy | Raw decision verdicts only (no MCP proxy, schema-pinning, or HMAC audit) | Offline eval focus (not an inline fail-closed gateway sidecar) | Input/output rails or proxy routing; rarely combine MCP rug-pull pinning + orthogonal judge + signed audit |
+| **Honest Trade-Off / Works Best With** | Escalate hard System-2 math/code tail via `CascadedJudge` + `OpenAICompatibleTier2Engine`; low-volume non-regulated teams may prefer `$0.01–$0.04/1M` cloud Decision APIs | Very low token fees at modest volume & turnkey multimodal without GPU ops | Rich eval UIs & System-2 reasoning — **plug `laya-as-judge` in as their fast local scorer** | Broad gateway plumbing — **plug `laya-as-judge` in via Envoy `ext_proc`, Kong 2.2, LiteLLM, Portkey, or Bifrost** |
 
 ---
 
 ## Which Feature Fits Your Use Case?
+
+![Laya-as-a-Judge v1.3 — Which Feature Fits Your Use Case?](assets/laya-v13-use-case-infographic.jpg)
 
 | Engineering Pain Point | Laya-as-a-Judge Feature | Endpoint / SDK / CLI | Measured Proof Point (Thor GPU / Offline) |
 |---|---|---|---|
@@ -135,6 +162,6 @@ Measured live on **NVIDIA Thor** (`CUDA 13.2`, `$0.00` cloud egress, `0` output 
 
 ## Documentation & License
 
-- **[Real NVIDIA Thor GPU Benchmark Report](benchmarks/results/thor_v13_benchmark_report.md)** ([JSON](benchmarks/results/thor_v13_benchmark_report.json)) · **[Full Benchmarks, TCO, Math & Cookbook (`docs/benchmarks.md`)](docs/benchmarks.md)**
+- **[v1.3 Launch Blog Post](https://radeksixi.github.io/laya-as-judge-1-3-control-plane-decisions-judges-gateways/)** · **[Real NVIDIA Thor GPU Benchmark Report](benchmarks/results/thor_v13_benchmark_report.md)** ([JSON](benchmarks/results/thor_v13_benchmark_report.json)) · **[Full Benchmarks, TCO, Math & Cookbook (`docs/benchmarks.md`)](docs/benchmarks.md)**
 - **[TypeScript SDK (`sdks/typescript/README.md`)](sdks/typescript/README.md)** · **[Deploy Configs (`deploy/` — Helm, Envoy, Agentgateway, Kong)](deploy/)** · **[Examples (`examples/`)](examples/)** · **[Changelog](CHANGELOG.md)** · **[Contributing](CONTRIBUTING.md)**
 - **Apache License 2.0** ([LICENSE](LICENSE)). Pairs with **[Sixi Assure](https://sixi.ai/en/assure/)** and **[sixi-scanner](https://github.com/radeksixi/sixi-scanner)** at **[Sixi Lab R&D (`sixi.ai`)](https://sixi.ai)**. Built by **Radek Brus** ([@radeksixi](https://github.com/radeksixi)). Upstream Laya by [Convai Innovations](https://huggingface.co/convaiinnovations/laya); MLX port by [mizorewww/laya-mlx](https://github.com/mizorewww/laya-mlx).
